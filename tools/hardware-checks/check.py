@@ -119,6 +119,49 @@ def decode_control_reply(data: bytes) -> str:
     return f"CONTROL  unexpected reply [{data.hex()}]"
 
 
+def check_speed(speed_kmh: float):
+    """Decide whether a reported speed is safe to send back as a 02 command.
+
+    Returns (speed in 0.01 km/h units, "") or (None, reason).
+    """
+    if speed_kmh <= 0:
+        return None, "belt not moving, not sending 02"
+    units = round(speed_kmh * 100)
+    if abs(speed_kmh * 100 - units) > 0.01 or units % 10 != 0:
+        return None, f"speed {speed_kmh} km/h is not a multiple of 0.1 km/h, not sending 02"
+    if not 100 <= units <= 1200:
+        return None, f"speed {speed_kmh} km/h is outside 1.0 to 12.0 km/h, not sending 02"
+    return units, ""
+
+
+def reply_result(data: bytes, opcode: int):
+    """Return the result byte if data is a Control Point reply to opcode, else None."""
+    if len(data) >= 3 and data[0] == 0x80 and data[1] == opcode:
+        return data[2]
+    return None
+
+
+async def wait_for_reply(queue: asyncio.Queue, opcode: int, timeout: float = 5):
+    """Wait for the reply to opcode, throwing away replies to other commands.
+
+    Returns the result byte, or None if no matching reply arrives in time.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return None
+        try:
+            data = await asyncio.wait_for(queue.get(), timeout=remaining)
+        except asyncio.TimeoutError:
+            return None
+        result = reply_result(data, opcode)
+        if result is not None:
+            return result
+        log(f"CONTROL  ignoring reply for a different command [{data.hex()}]")
+
+
 def selftest() -> int:
     """Check the decoder against the known example packet."""
     got = decode_treadmill_data(bytes.fromhex(EXAMPLE_PACKET))
@@ -132,8 +175,32 @@ def selftest() -> int:
     for key, value in want.items():
         assert got[key] == value, f"{key}: got {got.get(key)}, wanted {value}"
     print(format_treadmill_data(got))
+
+    assert check_speed(0.0) == (None, "belt not moving, not sending 02")
+    assert check_speed(4.0) == (400, "")
+    assert check_speed(2.5)[0] == 250
+    assert check_speed(1.0)[0] == 100 and check_speed(12.0)[0] == 1200
+    assert check_speed(0.9)[0] is None and check_speed(12.1)[0] is None
+    assert check_speed(4.05)[0] is None  # not a multiple of 0.1 km/h
+
+    assert reply_result(bytes([0x80, 0x00, 0x01]), 0x00) == 1
+    assert reply_result(bytes([0x80, 0x00, 0x05]), 0x00) == 5
+    assert reply_result(bytes([0x80, 0x02, 0x01]), 0x00) is None  # other opcode
+    assert reply_result(bytes([0x00, 0x00, 0x01]), 0x00) is None  # not a reply
+    assert reply_result(bytes([0x80, 0x00]), 0x00) is None  # too short
+
+    asyncio.run(_selftest_reply_matching())
     print("selftest passed")
     return 0
+
+
+async def _selftest_reply_matching() -> None:
+    """Check that stale replies for other commands are thrown away."""
+    queue: asyncio.Queue = asyncio.Queue()
+    queue.put_nowait(bytes([0x80, 0x00, 0x01]))  # late reply to an earlier 00
+    queue.put_nowait(bytes([0x80, 0x02, 0x01]))
+    assert await wait_for_reply(queue, 0x02, timeout=1) == 1
+    assert await wait_for_reply(queue, 0x02, timeout=0.1) is None  # nothing left
 
 
 class Session:
@@ -177,14 +244,15 @@ class Session:
         await self.client.start_notify(MACHINE_STATUS, self.on_machine_status)
         await self.client.start_notify(TRAINING_STATUS, self.on_training_status)
 
-    async def write(self, payload: bytes) -> None:
-        """Write a command with response and wait for the Control Point reply."""
+    async def write(self, payload: bytes) -> bool:
+        """Write a command with response. Return True only if the reply says success."""
         log(f"WRITE    {payload.hex()}")
         await self.client.write_gatt_char(CONTROL_POINT, payload, response=True)
-        try:
-            await asyncio.wait_for(self.control_replies.get(), timeout=5)
-        except asyncio.TimeoutError:
-            log("CONTROL  no reply within 5 seconds")
+        result = await wait_for_reply(self.control_replies, payload[0])
+        if result is None:
+            log(f"CONTROL  no reply to {payload[0]:02x} within 5 seconds")
+            return False
+        return result == 1
 
 
 async def run(command: str, seconds: float) -> int:
@@ -202,21 +270,27 @@ async def run(command: str, seconds: float) -> int:
         session = Session(client)
         await session.subscribe_all()
 
+        steps = []
         if command == "take-control":
             try:
                 await asyncio.wait_for(session.first_speed.wait(), timeout=10)
             except asyncio.TimeoutError:
                 log("no speed reading arrived within 10 seconds, so not sending 02. Nothing was written.")
                 return 1
-            await session.write(bytes([0x00]))
-            speed = round(session.speed_kmh * 100)
-            await session.write(bytes([0x02]) + struct.pack("<H", speed))
+            units, reason = check_speed(session.speed_kmh)
+            if units is None:
+                log(f"{reason}. Nothing was written.")
+                return 1
+            steps = [bytes([0x00]), bytes([0x02]) + struct.pack("<H", units)]
         elif command == "pause":
-            await session.write(bytes([0x00]))
-            await session.write(bytes([0x08, 0x02]))
+            steps = [bytes([0x00]), bytes([0x08, 0x02])]
         elif command == "resume":
-            await session.write(bytes([0x00]))
-            await session.write(bytes([0x07]))
+            steps = [bytes([0x00]), bytes([0x07])]
+
+        for payload in steps:
+            if not await session.write(payload):
+                log(f"command {payload.hex()} did not succeed, so stopping without sending anything further")
+                return 1
 
         log(f"listening for {seconds:g} seconds")
         await asyncio.sleep(seconds)
