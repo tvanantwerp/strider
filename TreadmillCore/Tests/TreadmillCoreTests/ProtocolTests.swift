@@ -1,0 +1,39 @@
+import Foundation
+import Testing
+@testable import TreadmillCore
+
+@Test func decodesTreadmillPacketFromSpec() throws {
+    let r = try TreadmillDataParser.parse(Data(hex: "84249001a01e003402000000941bcd2d00"))
+    #expect(r == TreadmillReading(speedHundredthsKmh: 400, distanceMeters: 7840, kilocalories: 564, elapsedSeconds: 7060, steps: 11725))
+}
+@Test func decodesEarlierPacket() throws {
+    let r = try TreadmillDataParser.parse(Data(hex: "84249001821900d601000000f816262600"))
+    #expect(r.distanceMeters == 6530 && r.elapsedSeconds == 5880 && r.steps == 9766)
+}
+@Test func shortPacketThrows() {
+    #expect(throws: ProtocolError.self) { try TreadmillDataParser.parse(Data(hex: "842490")) }
+}
+@Test func decodesHeartRate8And16Bit() throws {
+    #expect(try StrapParser.heartRate(Data(hex: "005c")) == 92)
+    #expect(try StrapParser.heartRate(Data(hex: "015c00")) == 92)
+}
+@Test func decodesCadence() throws {
+    let c = try StrapParser.cadence(Data(hex: "00210132"))
+    #expect(c.cadencePerMinute == 50 && !c.isRunning)
+    #expect(abs(c.speedMetersPerSecond - 289.0 / 256.0) < 0.0001)
+}
+@Test func decodesSpeedRange() throws {
+    #expect(try SpeedRange.parse(Data(hex: "6400b0040a00")) == SpeedRange(minimum: 100, maximum: 1200, increment: 10))
+}
+@Test func encodesControlCommands() {
+    #expect(ControlCommand.requestControl.bytes == Data(hex: "00"))
+    #expect(ControlCommand.setSpeed(hundredthsKmh: 420).bytes == Data(hex: "02a401"))
+    #expect(ControlCommand.setSpeed(hundredthsKmh: 400).bytes == Data(hex: "029001"))
+    #expect(ControlCommand.startOrResume.bytes == Data(hex: "07"))
+    #expect(ControlCommand.pause.bytes == Data(hex: "0802"))
+}
+@Test func decodesControlReplies() throws {
+    #expect(try ControlReply.parse(Data(hex: "800001")) == ControlReply(requestOpcode: 0, result: .success))
+    #expect(try ControlReply.parse(Data(hex: "800205")).result == .controlNotPermitted)
+    #expect(try ControlReply.parse(Data(hex: "8002019001")).result == .success)
+}
