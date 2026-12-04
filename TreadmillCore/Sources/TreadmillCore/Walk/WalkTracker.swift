@@ -65,13 +65,7 @@ public struct WalkTracker: Sendable {
         }
 
         if state.walk == nil {
-            guard reading.speedHundredthsKmh > 0 || reading.distanceMeters > 0 else { return events }
-            let startedAt = now - TimeInterval(reading.elapsedSeconds)
-            state.walk = ActiveWalk(
-                startedAt: startedAt,
-                current: Self.counters(from: reading, carryingSteps: 0),
-                lastReadingAt: now
-            )
+            guard let startedAt = startWalk(with: reading, at: now) else { return events }
             events.append(.started(at: startedAt))
         }
 
@@ -87,10 +81,10 @@ public struct WalkTracker: Sendable {
     /// Records the latest cadence from the strap and, during a walk, adds it to the strap's step count.
     public mutating func ingestCadence(_ perMinute: Int, at now: Date) {
         state.lastCadence = TimedValue(value: perMinute, at: now)
-        // While the treadmill is disconnected its steps can't count toward the overlap,
-        // so the strap's steps mustn't either, or the two counts would drift apart.
-        let countable = isBeltMoving && !state.treadmillIsDisconnected
-        state.walk?.strapSteps.add(cadencePerMinute: perMinute, at: now, beltMoving: countable)
+        // `isBeltMoving` is false while the treadmill is disconnected. Its steps can't count
+        // toward the overlap then, so the strap's steps mustn't either.
+        let beltMoving = isBeltMoving
+        state.walk?.strapSteps.add(cadencePerMinute: perMinute, at: now, beltMoving: beltMoving)
     }
 
     /// Forgets the strap's last values so nothing from before the disconnect is counted.
@@ -100,8 +94,10 @@ public struct WalkTracker: Sendable {
         state.walk?.strapSteps.strapDisconnected()
     }
 
-    /// Starts counting toward the timeout. Calling it again while already disconnected changes nothing.
+    /// Starts counting toward the timeout and forgets the belt's speed until the next reading.
+    /// Calling it again while already disconnected doesn't restart the count.
     public mutating func treadmillDisconnected(at now: Date) {
+        state.lastSpeedHundredthsKmh = nil
         guard !state.treadmillIsDisconnected else { return }
         state.treadmillIsDisconnected = true
         state.disconnectedAwakeSeconds = 0
@@ -127,16 +123,65 @@ public struct WalkTracker: Sendable {
         }
     }
 
-    /// Ends the walk once the treadmill has been disconnected for 120 seconds of awake time.
-    public mutating func tick(now: Date) -> [WalkEvent] {
-        guard let walk = state.walk, state.treadmillIsDisconnected else { return [] }
-        var awake = state.disconnectedAwakeSeconds
-        if let since = state.disconnectedAwakeSince {
-            awake += max(0, now.timeIntervalSince(since))
+    /// Call once on a tracker restored from saved state after the app relaunches.
+    ///
+    /// Both links are down at that point and the Mac is awake. Awake seconds counted
+    /// toward the timeout before the save are kept, but nothing from before `now` is
+    /// added, since the app wasn't running then.
+    public mutating func restoredAfterRelaunch(at now: Date) {
+        state.macIsAsleep = false
+        if !state.treadmillIsDisconnected {
+            state.treadmillIsDisconnected = true
+            state.disconnectedAwakeSeconds = 0
         }
-        guard awake >= Self.disconnectTimeout else { return [] }
+        state.disconnectedAwakeSince = now
+        state.lastSpeedHundredthsKmh = nil
+        strapDisconnected(at: now)
+    }
+
+    /// Ends the walk once the treadmill has been disconnected for 120 seconds of awake time.
+    ///
+    /// Each tick also adds the awake time so far into the saved state, so a saved
+    /// state knows how much of the timeout had passed.
+    public mutating func tick(now: Date) -> [WalkEvent] {
+        guard state.treadmillIsDisconnected else { return [] }
+        if let since = state.disconnectedAwakeSince, now > since {
+            state.disconnectedAwakeSeconds += now.timeIntervalSince(since)
+            state.disconnectedAwakeSince = now
+        }
+        guard let walk = state.walk, state.disconnectedAwakeSeconds >= Self.disconnectTimeout else { return [] }
         state.walk = nil
+        state.lastSpeedHundredthsKmh = nil
+        state.timedOutCounters = walk.current
         return [.ended(Self.totals(of: walk))]
+    }
+
+    /// Starts a walk from a reading if the reading shows any walking, returning its start time.
+    ///
+    /// If the last walk ended by timeout and this reading's counters are all at or above
+    /// where that walk left off, the treadmill session carried on, so only the difference
+    /// counts toward the new walk.
+    private mutating func startWalk(with reading: TreadmillReading, at now: Date) -> Date? {
+        var baseline = Counters()
+        if let previous = state.timedOutCounters {
+            let incoming = Self.counters(from: reading, carryingSteps: previous.steps)
+            if incoming.isAtOrAbove(previous) {
+                baseline = previous
+            } else {
+                state.timedOutCounters = nil
+            }
+        }
+        let current = Self.counters(from: reading, carryingSteps: baseline.steps)
+        guard reading.speedHundredthsKmh > 0 || current.distanceMeters > baseline.distanceMeters else { return nil }
+        state.timedOutCounters = nil
+        let startedAt = now - TimeInterval(current.elapsedSeconds - baseline.elapsedSeconds)
+        state.walk = ActiveWalk(
+            startedAt: startedAt,
+            completed: Counters() - baseline,
+            current: current,
+            lastReadingAt: now
+        )
+        return startedAt
     }
 
     /// Builds the sample for a reading and adds its heart rate to the walk's averages if the belt is moving.

@@ -78,6 +78,21 @@ struct Counters: Codable, Equatable, Sendable {
         )
     }
 
+    static func - (lhs: Counters, rhs: Counters) -> Counters {
+        Counters(
+            distanceMeters: lhs.distanceMeters - rhs.distanceMeters,
+            elapsedSeconds: lhs.elapsedSeconds - rhs.elapsedSeconds,
+            kilocalories: lhs.kilocalories - rhs.kilocalories,
+            steps: lhs.steps - rhs.steps
+        )
+    }
+
+    /// True when every counter is at or above the one in `other`.
+    func isAtOrAbove(_ other: Counters) -> Bool {
+        distanceMeters >= other.distanceMeters && elapsedSeconds >= other.elapsedSeconds
+            && kilocalories >= other.kilocalories && steps >= other.steps
+    }
+
     /// True when distance or elapsed time is lower than in `other`, meaning the treadmill reset its counters.
     func isBelow(_ other: Counters) -> Bool {
         elapsedSeconds < other.elapsedSeconds || distanceMeters < other.distanceMeters
@@ -88,6 +103,9 @@ struct Counters: Codable, Equatable, Sendable {
 struct ActiveWalk: Codable, Equatable, Sendable {
     var startedAt: Date
     /// Totals from stretches that ended with a counter reset.
+    ///
+    /// Starts negative when the walk began in a treadmill session that an earlier,
+    /// timed-out walk already counted, so that the earlier part isn't counted twice.
     var completed = Counters()
     /// The treadmill's counters at the latest reading of the current stretch.
     var current: Counters
@@ -120,6 +138,9 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     /// When the current awake, disconnected period began. Nil while asleep or connected.
     var disconnectedAwakeSince: Date?
     var macIsAsleep = false
+    /// The treadmill's counters when the last walk ended by timeout, until the next walk starts
+    /// or a reading shows lower counters.
+    var timedOutCounters: Counters?
 
     public init() {}
 }
