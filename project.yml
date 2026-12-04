@@ -1,0 +1,64 @@
+name: TreadmillController
+options:
+  bundleIdPrefix: local
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+packages:
+  TreadmillCore:
+    path: TreadmillCore
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: 3.1.0
+targets:
+  TreadmillController:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - App
+    dependencies:
+      - package: TreadmillCore
+      - package: KeyboardShortcuts
+    settings:
+      base:
+        PRODUCT_NAME: TreadmillController
+        PRODUCT_BUNDLE_IDENTIFIER: local.treadmill-controller
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_APP_SANDBOX: NO
+  TreadmillControllerTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - AppTests
+    dependencies:
+      - target: TreadmillController
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.treadmill-controller.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+schemes:
+  TreadmillController:
+    build:
+      targets:
+        TreadmillController: all
+        TreadmillControllerTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - TreadmillControllerTests

@@ -37,3 +37,13 @@ import Testing
     #expect(try ControlReply.parse(Data(hex: "800205")).result == .controlNotPermitted)
     #expect(try ControlReply.parse(Data(hex: "8002019001")).result == .success)
 }
+@Test func decodesMachineStatusTargetSpeed() throws {
+    #expect(try MachineStatus.parse(Data(hex: "05e001")) == .targetSpeedChanged(hundredthsKmh: 480))
+    #expect(try MachineStatus.parse(Data(hex: "059001")) == .targetSpeedChanged(hundredthsKmh: 400))
+}
+@Test func decodesOtherMachineStatus() throws {
+    #expect(try MachineStatus.parse(Data(hex: "0202")) == .other(opcode: 2))
+}
+@Test func shortTargetSpeedThrows() {
+    #expect(throws: ProtocolError.self) { try MachineStatus.parse(Data(hex: "05e0")) }
+}

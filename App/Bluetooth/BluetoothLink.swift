@@ -1,0 +1,350 @@
+import CoreBluetooth
+import TreadmillCore
+
+/// The real connection to the WalkingPad MC11 and the HRM-Pro+ strap over CoreBluetooth.
+///
+/// Connecting, reconnecting and subscribing never write to the treadmill's control point.
+/// The only write is in `send(_:)`, which only owner actions call. Nothing in this class calls it.
+@MainActor final class BluetoothLink: NSObject, DeviceLink {
+    /// The Bluetooth identifiers this link uses.
+    @MainActor private enum UUIDs {
+        static let fitnessMachine = CBUUID(string: "1826")
+        static let treadmillData = CBUUID(string: "2ACD")
+        static let controlPoint = CBUUID(string: "2AD9")
+        static let machineStatus = CBUUID(string: "2ADA")
+        static let heartRateService = CBUUID(string: "180D")
+        static let heartRate = CBUUID(string: "2A37")
+        static let cadenceService = CBUUID(string: "1814")
+        static let cadence = CBUUID(string: "2A53")
+    }
+
+    private static let treadmillName = "KS-AP-MC11"
+    private static let strapNamePrefix = "HRMPro"
+    private static let replyTimeout: Duration = .seconds(3)
+
+    /// A control-point write that is waiting for the treadmill's indication.
+    private struct PendingReply {
+        let id: Int
+        let opcode: UInt8
+        let continuation: CheckedContinuation<Result<ControlResult, LinkError>, Never>
+    }
+
+    var onEvent: ((LinkEvent) -> Void)?
+
+    private let settings: AppSettings
+    private var central: CBCentralManager?
+    private var treadmill: CBPeripheral?
+    private var strap: CBPeripheral?
+    private var treadmillIsConnected = false
+    private var strapIsConnected = false
+    private var controlPoint: CBCharacteristic?
+    private var session = ControlSession()
+
+    private var pendingReply: PendingReply?
+    private var nextReplyID = 0
+    private var isSending = false
+    private var sendQueue: [CheckedContinuation<Void, Never>] = []
+
+    init(settings: AppSettings) {
+        self.settings = settings
+        super.init()
+    }
+
+    // MARK: DeviceLink
+
+    func start() {
+        guard central == nil else { return }
+        central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    func send(_ command: ControlCommand) async throws(LinkError) {
+        await waitForSendTurn()
+        defer { finishSendTurn() }
+
+        guard let treadmill, let controlPoint else { throw .notConnected }
+        do throws(LinkError) {
+            for step in session.commands(for: command) {
+                let result = try await write(step, to: controlPoint, on: treadmill)
+                guard result == .success else { throw .rejected(result) }
+            }
+        } catch {
+            // After any failure we can't be sure we still hold control, so the next press asks again.
+            // Asking again is harmless: the treadmill accepts it while already in control.
+            session.connectionLost()
+            throw error
+        }
+    }
+
+    func forgetDevices() {
+        settings.treadmillID = nil
+        settings.strapID = nil
+        dropBothDevices()
+        session = ControlSession()
+        scanIfSomethingMissing()
+    }
+
+    // MARK: Sending
+
+    /// Waits until no other `send` is in progress, so two presses never interleave their writes.
+    private func waitForSendTurn() async {
+        guard isSending else {
+            isSending = true
+            return
+        }
+        await withCheckedContinuation { sendQueue.append($0) }
+    }
+
+    /// Hands the turn to the next waiting `send`, if any.
+    private func finishSendTurn() {
+        if sendQueue.isEmpty {
+            isSending = false
+        } else {
+            sendQueue.removeFirst().resume()
+        }
+    }
+
+    /// Writes one command and waits for the reply to that opcode, or 3 seconds, or a disconnect.
+    private func write(
+        _ command: ControlCommand, to characteristic: CBCharacteristic, on peripheral: CBPeripheral
+    ) async throws(LinkError) -> ControlResult {
+        let bytes = command.bytes
+        nextReplyID += 1
+        let id = nextReplyID
+        let result = await withCheckedContinuation { continuation in
+            pendingReply = PendingReply(id: id, opcode: bytes[bytes.startIndex], continuation: continuation)
+            peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: Self.replyTimeout)
+                self?.finishPendingReply(id: id, with: .failure(.timeout))
+            }
+        }
+        return try result.get()
+    }
+
+    /// Resumes the waiting write if it is still the one with `id`.
+    private func finishPendingReply(id: Int, with result: Result<ControlResult, LinkError>) {
+        guard let pending = pendingReply, pending.id == id else { return }
+        pendingReply = nil
+        pending.continuation.resume(returning: result)
+    }
+
+    private func failPendingReply(with error: LinkError) {
+        guard let pending = pendingReply else { return }
+        finishPendingReply(id: pending.id, with: .failure(error))
+    }
+
+    // MARK: Finding and connecting
+
+    /// Connects to the remembered devices, then scans for whichever is still missing.
+    private func connectRememberedDevices() {
+        guard let central else { return }
+        if treadmill == nil, let id = settings.treadmillID,
+           let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
+            adoptTreadmill(peripheral)
+        }
+        if strap == nil, let id = settings.strapID,
+           let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
+            adoptStrap(peripheral)
+        }
+        scanIfSomethingMissing()
+    }
+
+    /// Scans with no service filter, because the treadmill may not advertise its service; matching is by name.
+    private func scanIfSomethingMissing() {
+        guard let central, central.state == .poweredOn else { return }
+        if treadmill == nil || strap == nil {
+            if !central.isScanning { central.scanForPeripherals(withServices: nil) }
+        } else if central.isScanning {
+            central.stopScan()
+        }
+    }
+
+    private func adoptTreadmill(_ peripheral: CBPeripheral) {
+        treadmill = peripheral
+        settings.treadmillID = peripheral.identifier
+        peripheral.delegate = self
+        central?.connect(peripheral)
+    }
+
+    private func adoptStrap(_ peripheral: CBPeripheral) {
+        strap = peripheral
+        settings.strapID = peripheral.identifier
+        peripheral.delegate = self
+        central?.connect(peripheral)
+    }
+
+    /// Cancels both connections without reconnecting, and reports the ones that were up as dropped.
+    private func dropBothDevices() {
+        for peripheral in [treadmill, strap].compactMap(\.self) {
+            peripheral.delegate = nil
+            if central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) }
+        }
+        treadmill = nil
+        strap = nil
+        markTreadmillDisconnected()
+        if strapIsConnected {
+            strapIsConnected = false
+            onEvent?(.strapDisconnected)
+        }
+    }
+
+    /// Clears everything tied to the treadmill connection, and reports the drop if it was connected.
+    private func markTreadmillDisconnected() {
+        controlPoint = nil
+        session.connectionLost()
+        failPendingReply(with: .notConnected)
+        if treadmillIsConnected {
+            treadmillIsConnected = false
+            onEvent?(.treadmillDisconnected)
+        }
+    }
+
+    /// Handles a dropped connection and asks CoreBluetooth to reconnect. It waits as long as it takes.
+    private func handleDisconnect(_ peripheral: CBPeripheral) {
+        if peripheral.identifier == treadmill?.identifier {
+            markTreadmillDisconnected()
+            central?.connect(peripheral)
+        } else if peripheral.identifier == strap?.identifier {
+            if strapIsConnected {
+                strapIsConnected = false
+                onEvent?(.strapDisconnected)
+            }
+            central?.connect(peripheral)
+        }
+    }
+
+    /// Bluetooth went off or away, which ends every connection. When it comes back,
+    /// the remembered IDs in `settings` are used to find the devices again.
+    private func handleBluetoothLost(reason: String?) {
+        dropBothDevices()
+        if let reason { onEvent?(.bluetoothUnavailable(reason)) }
+    }
+
+    // MARK: Incoming data
+
+    private func handleValue(_ data: Data, from uuid: CBUUID) {
+        switch uuid {
+        case UUIDs.treadmillData:
+            if let reading = try? TreadmillDataParser.parse(data) { onEvent?(.reading(reading)) }
+        case UUIDs.machineStatus:
+            if case .targetSpeedChanged(let speed)? = try? MachineStatus.parse(data) {
+                onEvent?(.targetSpeed(speed))
+            }
+        case UUIDs.controlPoint:
+            guard let reply = try? ControlReply.parse(data),
+                  let pending = pendingReply, pending.opcode == reply.requestOpcode else { return }
+            finishPendingReply(id: pending.id, with: .success(reply.result))
+        case UUIDs.heartRate:
+            if let bpm = try? StrapParser.heartRate(data) { onEvent?(.heartRate(bpm)) }
+        case UUIDs.cadence:
+            if let cadence = try? StrapParser.cadence(data) { onEvent?(.cadence(cadence.cadencePerMinute)) }
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - Delegates
+
+// Both delegate conformances are main-actor isolated (a Swift 6.2 "isolated conformance").
+// The central manager runs on the main queue, so CoreBluetooth calls these on the main thread,
+// and Swift checks that at run time.
+
+extension BluetoothLink: @MainActor CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        switch central.state {
+        case .poweredOn:
+            connectRememberedDevices()
+        case .poweredOff:
+            handleBluetoothLost(reason: "Bluetooth is off. Turn it on to connect to the treadmill.")
+        case .unauthorized:
+            handleBluetoothLost(reason: "Treadmill Controller isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth.")
+        case .unsupported:
+            handleBluetoothLost(reason: "This Mac doesn't support Bluetooth Low Energy.")
+        default:
+            handleBluetoothLost(reason: nil)
+        }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager,
+        didDiscover peripheral: CBPeripheral,
+        advertisementData: [String: Any],
+        rssi RSSI: NSNumber
+    ) {
+        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? ""
+        let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
+        if treadmill == nil, name == Self.treadmillName {
+            adoptTreadmill(peripheral)
+        } else if strap == nil, services.contains(UUIDs.heartRateService), name.hasPrefix(Self.strapNamePrefix) {
+            adoptStrap(peripheral)
+        }
+        scanIfSomethingMissing()
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        if peripheral.identifier == treadmill?.identifier {
+            treadmillIsConnected = true
+            onEvent?(.treadmillConnected)
+            peripheral.discoverServices([UUIDs.fitnessMachine])
+        } else if peripheral.identifier == strap?.identifier {
+            strapIsConnected = true
+            onEvent?(.strapConnected)
+            peripheral.discoverServices([UUIDs.heartRateService, UUIDs.cadenceService])
+        }
+    }
+
+    func centralManager(
+        _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?
+    ) {
+        handleDisconnect(peripheral)
+    }
+
+    func centralManager(
+        _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?
+    ) {
+        guard peripheral.identifier == treadmill?.identifier || peripheral.identifier == strap?.identifier
+        else { return }
+        central.connect(peripheral)
+    }
+}
+
+extension BluetoothLink: @MainActor CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
+        let wanted: [CBUUID] = if peripheral.identifier == treadmill?.identifier {
+            [UUIDs.treadmillData, UUIDs.controlPoint, UUIDs.machineStatus]
+        } else {
+            [UUIDs.heartRate, UUIDs.cadence]
+        }
+        for service in peripheral.services ?? [] {
+            peripheral.discoverCharacteristics(wanted, for: service)
+        }
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?
+    ) {
+        for characteristic in service.characteristics ?? [] {
+            if characteristic.uuid == UUIDs.controlPoint, peripheral.identifier == treadmill?.identifier {
+                controlPoint = characteristic
+            }
+            // Turns on notifications or indications. This is not a write to the control point.
+            peripheral.setNotifyValue(true, for: characteristic)
+        }
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?
+    ) {
+        guard error == nil, let data = characteristic.value else { return }
+        handleValue(data, from: characteristic.uuid)
+    }
+
+    func peripheral(
+        _ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: (any Error)?
+    ) {
+        // A failed write gets no reply, so fail the wait now instead of after the timeout.
+        guard error != nil, let pending = pendingReply else { return }
+        finishPendingReply(id: pending.id, with: .failure(.rejected(.failed)))
+    }
+}
