@@ -30,3 +30,9 @@ import Testing
     #expect(SpeedStepper.next(from: 1190, up: true, units: .imperial) == 1200)
     #expect(SpeedStepper.next(from: 100, up: false, units: .metric) == 100)
 }
+@Test func mc11AcceptsOnlyWholeTenthsFromOneToTwelveKmh() {
+    let range = SpeedRange.mc11
+    #expect([100, 110, 400, 1190, 1200].allSatisfy(range.accepts))
+    // 65_636 would truncate to 100 in the two bytes sent, so it must be refused, not wrapped.
+    #expect(![-100, 0, 90, 99, 105, 401, 1201, 1210, 65_636].contains(where: range.accepts))
+}

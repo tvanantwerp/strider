@@ -78,3 +78,12 @@ import TreadmillCore
     #expect(resumed.first!.distanceMeters >= paused.distanceMeters)
     #expect((resumed.first!.steps ?? 0) >= (paused.steps ?? 0))
 }
+
+@Test @MainActor func simulatedLinkRefusesInvalidSpeedWithoutActingOnIt() async {
+    let h = Harness()
+    for speed in [90, 405, 1210] {
+        await #expect(throws: LinkError.invalidSpeed) { try await h.link.send(.setSpeed(hundredthsKmh: speed)) }
+    }
+    #expect(h.events == [.treadmillConnected, .strapConnected])
+    #expect(h.advance(3).map(\.speedHundredthsKmh) == [400, 400, 400])
+}

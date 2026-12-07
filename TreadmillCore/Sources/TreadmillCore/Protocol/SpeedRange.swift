@@ -12,6 +12,11 @@ public struct SpeedRange: Equatable, Sendable {
         self.increment = increment
     }
 
+    /// True when `hundredthsKmh` is within the range and a whole number of increments above the minimum.
+    public func accepts(_ hundredthsKmh: Int) -> Bool {
+        (minimum...maximum).contains(hundredthsKmh) && (hundredthsKmh - minimum) % increment == 0
+    }
+
     /// Decodes the Supported Speed Range characteristic (0x2AD4): minimum, maximum, increment, 2 bytes each.
     public static func parse(_ data: Data) throws(ProtocolError) -> SpeedRange {
         var reader = ByteReader(data)

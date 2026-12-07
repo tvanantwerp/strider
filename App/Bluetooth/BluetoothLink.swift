@@ -21,6 +21,7 @@ import TreadmillCore
     private static let treadmillName = "KS-AP-MC11"
     private static let strapNamePrefix = "HRMPro"
     private static let replyTimeout: Duration = .seconds(3)
+    private static let connectRetryDelay: Duration = .seconds(2)
 
     /// A control-point write that is waiting for the treadmill's indication.
     private struct PendingReply {
@@ -37,6 +38,9 @@ import TreadmillCore
     private var strap: CBPeripheral?
     private var treadmillIsConnected = false
     private var strapIsConnected = false
+    /// Counts treadmill connection drops, so a `send` can tell its connection is gone even after a quick reconnect.
+    private var treadmillDrops = 0
+    /// The control point, set only once its indications are on, so every command's reply can reach us.
     private var controlPoint: CBCharacteristic?
     private var session = ControlSession()
 
@@ -58,12 +62,16 @@ import TreadmillCore
     }
 
     func send(_ command: ControlCommand) async throws(LinkError) {
+        try command.checkSpeed()
         await waitForSendTurn()
         defer { finishSendTurn() }
 
-        guard let treadmill, let controlPoint else { throw .notConnected }
+        let dropsAtStart = treadmillDrops
         do throws(LinkError) {
             for step in session.commands(for: command) {
+                // Checked before every step: if the link dropped after "ask for control",
+                // the command itself must not go to a stale characteristic or a new connection.
+                guard treadmillDrops == dropsAtStart, let treadmill, let controlPoint else { throw .notConnected }
                 let result = try await write(step, to: controlPoint, on: treadmill)
                 guard result == .success else { throw .rejected(result) }
             }
@@ -190,6 +198,7 @@ import TreadmillCore
 
     /// Clears everything tied to the treadmill connection, and reports the drop if it was connected.
     private func markTreadmillDisconnected() {
+        treadmillDrops += 1
         controlPoint = nil
         session.connectionLost()
         failPendingReply(with: .notConnected)
@@ -218,6 +227,15 @@ import TreadmillCore
     private func handleBluetoothLost(reason: String?) {
         dropBothDevices()
         if let reason { onEvent?(.bluetoothUnavailable(reason)) }
+    }
+
+    /// Connects again to the remembered device with `id`, if it is still ours and still disconnected.
+    private func retryConnect(to id: UUID) {
+        guard let central, central.state == .poweredOn,
+              let peripheral = [treadmill, strap].compactMap(\.self).first(where: { $0.identifier == id }),
+              peripheral.state == .disconnected
+        else { return }
+        central.connect(peripheral)
     }
 
     // MARK: Incoming data
@@ -303,9 +321,13 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
     func centralManager(
         _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?
     ) {
-        guard peripheral.identifier == treadmill?.identifier || peripheral.identifier == strap?.identifier
-        else { return }
-        central.connect(peripheral)
+        let id = peripheral.identifier
+        guard id == treadmill?.identifier || id == strap?.identifier else { return }
+        // A connect that fails straight away would otherwise retry in a tight loop and drain the battery.
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.connectRetryDelay)
+            self?.retryConnect(to: id)
+        }
     }
 }
 
@@ -325,11 +347,22 @@ extension BluetoothLink: @MainActor CBPeripheralDelegate {
         _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?
     ) {
         for characteristic in service.characteristics ?? [] {
-            if characteristic.uuid == UUIDs.controlPoint, peripheral.identifier == treadmill?.identifier {
-                controlPoint = characteristic
-            }
             // Turns on notifications or indications. This is not a write to the control point.
             peripheral.setNotifyValue(true, for: characteristic)
+        }
+    }
+
+    /// Allows commands only while the control point's indications are on. Without them no reply
+    /// arrives, so a command could act on the belt and still look failed, inviting a second press.
+    func peripheral(
+        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?
+    ) {
+        guard characteristic.uuid == UUIDs.controlPoint, peripheral.identifier == treadmill?.identifier else { return }
+        if error == nil, characteristic.isNotifying {
+            controlPoint = characteristic
+        } else {
+            controlPoint = nil
+            failPendingReply(with: .notConnected)
         }
     }
 

@@ -67,6 +67,7 @@ import TreadmillCore
     }
 
     func send(_ command: ControlCommand) async throws(LinkError) {
+        try command.checkSpeed()
         guard isStarted else { throw .notConnected }
         try? await Task.sleep(for: commandDelay)
         switch command {

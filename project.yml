@@ -42,6 +42,7 @@ targets:
       - AppTests
     dependencies:
       - target: TreadmillController
+      - package: TreadmillCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.treadmill-controller.tests

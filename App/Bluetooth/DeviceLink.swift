@@ -25,6 +25,20 @@ enum LinkError: Error, Equatable {
     case timeout
     /// The treadmill answered with something other than success.
     case rejected(ControlResult)
+    /// A speed outside 1.0–12.0 km/h, or not a whole 0.1 km/h. Nothing was sent.
+    case invalidSpeed
+}
+
+extension ControlCommand {
+    /// Throws `.invalidSpeed` if this is a speed the treadmill must never be sent.
+    ///
+    /// Every link calls this before acting on a command, because the bytes sent keep only the
+    /// low 16 bits of a speed, so a bad number would turn into a different, real speed.
+    func checkSpeed() throws(LinkError) {
+        if case .setSpeed(let hundredthsKmh) = self, !SpeedRange.mc11.accepts(hundredthsKmh) {
+            throw .invalidSpeed
+        }
+    }
 }
 
 /// A connection to the treadmill and strap: the real Bluetooth one, a simulated one, or a fake in tests.
