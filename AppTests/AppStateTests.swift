@@ -239,3 +239,49 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(!h.state.strapConnected)
     #expect(h.state.heartRate == nil)
 }
+
+@Test @MainActor func speedButtonsDoNothingWhileTheBeltSlowsAfterAMacPause() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    #expect(h.state.beltState == .paused)
+    await h.state.speedUp()
+    await h.state.speedDown()
+    #expect(h.fake.sent == [.pause])
+}
+
+@Test @MainActor func pauseHoldEndsWhenTheBeltStops() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    h.beltReading(speed: 160, distance: 102, elapsed: 62)
+    #expect(h.state.beltState == .moving)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.pause, .setSpeed(hundredthsKmh: 170)])
+}
+
+@Test @MainActor func primaryActionDuringPauseHoldResumes() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.primaryAction()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    #expect(h.state.beltState == .moving)
+}
+
+@Test @MainActor func failedPauseDoesNotHoldTheBeltAsPaused() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.nextResult = .failed
+    await h.state.pauseOrResume()
+    #expect(h.state.beltState == .moving)
+}

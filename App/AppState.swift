@@ -10,7 +10,8 @@ enum BeltState: Equatable, Sendable {
     case idle
     /// A walk is in progress and the latest reading since the treadmill connected shows the belt moving.
     case moving
-    /// A walk is in progress, but the belt is stopped or the app hasn't heard from it since it connected.
+    /// A walk is in progress, but the belt is stopped, is slowing after the Mac paused it,
+    /// or the app hasn't heard from it since it connected.
     case paused
 }
 
@@ -42,10 +43,17 @@ enum BeltState: Equatable, Sendable {
 
     var beltState: BeltState {
         guard tracker.isActive else { return .idle }
+        if pausedByMac { return .paused }
         return tracker.isBeltMoving ? .moving : .paused
     }
 
     private var tracker: WalkTracker
+    /// True from when the treadmill accepts a pause from the Mac until the belt stops, a resume is
+    /// accepted, or the treadmill disconnects.
+    ///
+    /// The belt takes about 5 seconds to slow down after a pause, and its readings show a speed above 0
+    /// all that time. Without this, the speed buttons would stay live and could speed the paused belt back up.
+    private var pausedByMac = false
 
     @ObservationIgnored private let link: DeviceLink
     @ObservationIgnored private let recorder: WalkRecorder
@@ -163,11 +171,15 @@ enum BeltState: Equatable, Sendable {
     }
 
     private func pause() async {
-        _ = await send(.pause)
+        if await send(.pause) {
+            pausedByMac = true
+        }
     }
 
     private func startOrResume() async {
-        if !(await send(.startOrResume)) {
+        if await send(.startOrResume) {
+            pausedByMac = false
+        } else {
             message = Self.startFailedMessage
         }
     }
@@ -194,6 +206,7 @@ enum BeltState: Equatable, Sendable {
         case .treadmillDisconnected:
             treadmillConnected = false
             announcedTarget = nil
+            pausedByMac = false
             tracker.treadmillDisconnected(at: time)
             record([])
         case .strapConnected:
@@ -205,7 +218,10 @@ enum BeltState: Equatable, Sendable {
             record([])
         case .reading(let reading):
             latest = reading
-            if reading.speedHundredthsKmh == 0 { announcedTarget = nil }
+            if reading.speedHundredthsKmh == 0 {
+                announcedTarget = nil
+                pausedByMac = false
+            }
             record(tracker.ingest(reading, at: time))
         case .targetSpeed(let speed):
             announcedTarget = speed > 0 ? speed : nil
