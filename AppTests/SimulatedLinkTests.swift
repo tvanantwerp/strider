@@ -87,3 +87,16 @@ import TreadmillCore
     #expect(h.events == [.treadmillConnected, .strapConnected])
     #expect(h.advance(3).map(\.speedHundredthsKmh) == [400, 400, 400])
 }
+
+@Test @MainActor func simulatedTreadmillTurnsOffAfterTheGivenSeconds() async {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, offAfterSeconds: 3)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    for _ in 0..<3 { link.advance() }
+    #expect(events.filter { if case .reading = $0 { true } else { false } }.count == 3)
+    events = []
+    for _ in 0..<10 { link.advance() }
+    #expect(events == [.treadmillDisconnected, .strapDisconnected])
+    await #expect(throws: LinkError.notConnected) { try await link.send(.startOrResume) }
+}

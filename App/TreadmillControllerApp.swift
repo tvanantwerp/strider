@@ -22,12 +22,15 @@ struct TreadmillControllerApp: App {
         if isHostingTests {
             link = SimulatedLink(tickInterval: nil)
         } else if SimulatedLink.isRequested {
-            link = SimulatedLink()
+            link = SimulatedLink(offAfterSeconds: SimulatedLink.requestedOffAfterSeconds)
         } else {
             link = BluetoothLink(settings: settings)
         }
         let container = WalkRecorder.makeContainer(inMemory: isHostingTests || SimulatedLink.isRequested)
-        let recorder = WalkRecorder(context: ModelContext(container))
+        // The recorder writes through the same context the window reads, so History updates as soon as a walk
+        // ends. Autosave is off so the recorder alone decides when to write to disk.
+        container.mainContext.autosaveEnabled = false
+        let recorder = WalkRecorder(context: container.mainContext)
 
         self.container = container
         _settings = State(initialValue: settings)
@@ -43,8 +46,7 @@ struct TreadmillControllerApp: App {
         .menuBarExtraStyle(.window)
 
         Window("Treadmill", id: "main") {
-            Text("History and settings will appear here.")
-                .padding(40)
+            MainWindow(state: state, settings: settings, model: mainWindow)
         }
         .defaultLaunchBehavior(.suppressed)
         .modelContainer(container)

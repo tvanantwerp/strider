@@ -6,6 +6,9 @@ import TreadmillCore
 /// It copies how the real WalkingPad MC11 behaves (see docs/hardware-notes.md): the belt changes
 /// speed gradually, a pause stops the readings a few seconds after the belt stops, and a resume
 /// counts down and restarts at 1.6 km/h with the counters carrying on.
+///
+/// `-simulateOffAfter <seconds>` also turns the pretend treadmill and strap off that many seconds
+/// after launch, so the walk ends 2 minutes later, as when the real treadmill is switched off.
 @MainActor final class SimulatedLink: DeviceLink {
     /// What the pretend belt is doing.
     private enum Phase: Equatable {
@@ -28,11 +31,21 @@ import TreadmillCore
     /// True when the app was launched with `-simulate YES`.
     static var isRequested: Bool { UserDefaults.standard.bool(forKey: "simulate") }
 
+    /// The seconds given with `-simulateOffAfter`, or nil when it wasn't given.
+    static var requestedOffAfterSeconds: Int? {
+        let seconds = UserDefaults.standard.integer(forKey: "simulateOffAfter")
+        return seconds > 0 ? seconds : nil
+    }
+
     var onEvent: ((LinkEvent) -> Void)?
 
     private let tickInterval: Duration?
     private let commandDelay: Duration
+    private let offAfterSeconds: Int?
     private var isStarted = false
+    /// True once the pretend devices have turned off. Nothing more happens after that.
+    private var isOff = false
+    private var secondsSinceStart = 0
 
     private var phase = Phase.moving
     private var speed = 400
@@ -46,9 +59,11 @@ import TreadmillCore
     /// - Parameters:
     ///   - tickInterval: How often the pretend devices report. Tests pass nil and call `advance()` themselves.
     ///   - commandDelay: How long a command takes to be accepted, like the real round trip.
-    init(tickInterval: Duration? = .seconds(1), commandDelay: Duration = .milliseconds(200)) {
+    ///   - offAfterSeconds: When set, the pretend treadmill and strap disconnect for good after this many seconds.
+    init(tickInterval: Duration? = .seconds(1), commandDelay: Duration = .milliseconds(200), offAfterSeconds: Int? = nil) {
         self.tickInterval = tickInterval
         self.commandDelay = commandDelay
+        self.offAfterSeconds = offAfterSeconds
     }
 
     func start() {
@@ -68,7 +83,7 @@ import TreadmillCore
 
     func send(_ command: ControlCommand) async throws(LinkError) {
         try command.checkSpeed()
-        guard isStarted else { throw .notConnected }
+        guard isStarted, !isOff else { throw .notConnected }
         try? await Task.sleep(for: commandDelay)
         switch command {
         case .requestControl:
@@ -91,6 +106,7 @@ import TreadmillCore
     }
 
     func forgetDevices() {
+        guard !isOff else { return }
         onEvent?(.treadmillDisconnected)
         onEvent?(.strapDisconnected)
         onEvent?(.treadmillConnected)
@@ -99,6 +115,14 @@ import TreadmillCore
 
     /// Moves the pretend world forward by one second and sends that second's events.
     func advance() {
+        guard !isOff else { return }
+        secondsSinceStart += 1
+        if let offAfterSeconds, secondsSinceStart > offAfterSeconds {
+            isOff = true
+            onEvent?(.treadmillDisconnected)
+            onEvent?(.strapDisconnected)
+            return
+        }
         switch phase {
         case .moving:
             speed = Self.step(speed, toward: targetSpeed, by: Self.rampPerSecond)

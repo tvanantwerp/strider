@@ -79,3 +79,11 @@ final class WalkSampleRecord {
         cadence = sample.cadence
     }
 }
+
+extension WalkSampleRecord {
+    /// The plain-value form used by the charts.
+    var sample: WalkSample {
+        WalkSample(at: at, speedHundredthsKmh: speedHundredthsKmh, distanceMeters: distanceMeters,
+                   treadmillSteps: treadmillSteps, heartRate: heartRate, cadence: cadence)
+    }
+}

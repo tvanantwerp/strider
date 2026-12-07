@@ -1,0 +1,32 @@
+import SwiftUI
+import TreadmillCore
+
+/// The full window: a sidebar of Now, History and Settings, and the chosen screen beside it.
+///
+/// The sidebar follows `MainWindowModel.tab`, so the panel's History & Settings… button lands on History.
+struct MainWindow: View {
+    let state: AppState
+    let settings: AppSettings
+    @Bindable var model: MainWindowModel
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $model.tab) {
+                Text("Now").tag(MainTab.now)
+                Text("History").tag(MainTab.history)
+                Text("Settings").tag(MainTab.settings)
+            }
+            .navigationSplitViewColumnWidth(min: 120, ideal: 140, max: 200)
+        } detail: {
+            switch model.tab {
+            case .now:
+                NowView(state: state, units: settings.units)
+            case .history:
+                HistoryView(units: settings.units)
+            case .settings:
+                ContentUnavailableView("Settings are coming soon", systemImage: "gearshape")
+            }
+        }
+        .frame(minWidth: 600, minHeight: 420)
+    }
+}

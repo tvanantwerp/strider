@@ -22,7 +22,7 @@ public enum UnitSystem: String, Codable, CaseIterable, Sendable {
 
     /// Formats a speed given in hundredths of a km/h, with one decimal and a "." separator.
     public func formatSpeed(hundredthsKmh: Int) -> String {
-        String(format: "%.1f", speedValue(hundredthsKmh: hundredthsKmh))
+        String(format: "%.1f", speedValue(hundredthsKmh: Double(hundredthsKmh)))
     }
 
     /// Formats a distance given in meters, with two decimals and a "." separator. Also used as the Copy text.
@@ -34,9 +34,9 @@ public enum UnitSystem: String, Codable, CaseIterable, Sendable {
         return String(format: "%.2f", value)
     }
 
-    /// The speed as a number in this unit system.
-    func speedValue(hundredthsKmh: Int) -> Double {
-        let kmh = Double(hundredthsKmh) / 100
+    /// A speed given in hundredths of a km/h, as a number in this unit system.
+    public func speedValue(hundredthsKmh: Double) -> Double {
+        let kmh = hundredthsKmh / 100
         switch self {
         case .imperial: return kmh * 1000 / Self.metersPerMile
         case .metric: return kmh

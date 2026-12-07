@@ -3,7 +3,7 @@ import Foundation
 /// Text for the live walk numbers. It looks the same whatever the Mac's language settings,
 /// like the speed and distance text from `UnitSystem`.
 public enum WalkFormat {
-    private static let grouping = Locale(identifier: "en_US")
+    static let locale = Locale(identifier: "en_US")
 
     /// Seconds as hours, minutes and seconds, such as `1:58:09`.
     public static func clock(seconds: Int) -> String {
@@ -13,7 +13,7 @@ public enum WalkFormat {
 
     /// A step count with commas between thousands, such as `11,760`.
     public static func steps(_ count: Int) -> String {
-        count.formatted(.number.locale(grouping))
+        count.formatted(.number.locale(locale))
     }
 
     /// The menu bar text during a walk, such as `2.5 mph · 4.89 mi`.
