@@ -20,3 +20,5 @@ Work to look into later. Each item can become a GitHub issue once the repo has a
 **Scope:** move the belt logic out of `AppState` (about 330 lines today) into the controller. `AppState` keeps the Bluetooth link, the recorder, sleep and wake handling, and the timer. The existing `AppStateTests` are the check that behaviour didn't change.
 
 **Also consider at the same time:** surfacing the treadmill's "paused by user" status (Machine Status `02 02`) as an event. Then a pause from the treadmill's own panel gets the same protection as a pause from the Mac.
+
+**Also: a resume from the treadmill's own panel.** The treadmill sends Machine Status `04` ("started") when the belt restarts, but the app doesn't decode it. So after a resume from the panel, the app doesn't know the belt is heading to 1.6 km/h. A + press during the climb can step from a lower reading and lower the target, for example to 1.0 km/h. Decoding `04` as an event, and setting the 1.6 km/h restart target when it arrives, closes this. It belongs in the same state machine.
