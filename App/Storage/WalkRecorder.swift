@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import TreadmillCore
 
@@ -9,6 +10,8 @@ import TreadmillCore
 final class WalkRecorder {
     /// The least time between saves, apart from when a walk starts or ends.
     static let saveInterval: TimeInterval = 10
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "storage")
 
     private let context: ModelContext
     private let now: () -> Date
@@ -40,8 +43,10 @@ final class WalkRecorder {
     ///
     /// A restored tracker is marked awake with both devices disconnected, and nothing else about it changes.
     func restoreTracker() -> WalkTracker {
-        guard let walk = fetchActiveWalk(), let data = walk.trackerState,
+        guard let walk = fetchActiveWalk() else { return WalkTracker() }
+        guard let data = walk.trackerState,
               let state = try? JSONDecoder().decode(WalkTrackerState.self, from: data) else {
+            abandon(walk)
             return WalkTracker()
         }
         var tracker = WalkTracker(state: state)
@@ -74,7 +79,11 @@ final class WalkRecorder {
         }
         if let walk = fetchActiveWalk(), let totals = tracker.totals {
             walk.apply(totals)
-            walk.trackerState = try? JSONEncoder().encode(tracker.state)
+            do {
+                walk.trackerState = try JSONEncoder().encode(tracker.state)
+            } catch {
+                Self.log.error("Could not encode the tracker state; keeping the previous one: \(error)")
+            }
         }
         saveIfDue(force: mustSave)
     }
@@ -99,6 +108,21 @@ final class WalkRecorder {
         walk.trackerState = nil
     }
 
+    /// Closes an active walk whose saved tracker state can't be used, so it can't be mistaken for the live walk.
+    ///
+    /// It ends at its last sample, or at its start if it has none, and is deleted if it covered no distance.
+    private func abandon(_ walk: Walk) {
+        activeWalk = nil
+        if walk.distanceMeters == 0 {
+            context.delete(walk)
+        } else {
+            walk.isActive = false
+            walk.endedAt = walk.samples.map(\.at).max() ?? walk.startedAt
+            walk.trackerState = nil
+        }
+        saveIfDue(force: true)
+    }
+
     private func fetchActiveWalk() -> Walk? {
         if let activeWalk { return activeWalk }
         var query = FetchDescriptor<Walk>(predicate: #Predicate { $0.isActive })
@@ -110,6 +134,11 @@ final class WalkRecorder {
     private func saveIfDue(force: Bool) {
         let current = now()
         if !force, let lastSave, current.timeIntervalSince(lastSave) < Self.saveInterval { return }
-        if (try? context.save()) != nil { lastSave = current }
+        do {
+            try context.save()
+            lastSave = current
+        } catch {
+            Self.log.error("Could not save walks: \(error)")
+        }
     }
 }

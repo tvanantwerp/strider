@@ -117,3 +117,35 @@ private func reading(distance: Int, elapsed: Int, steps: Int = 0) -> TreadmillRe
     let recorder = makeRecorder(container, clock: Clock())
     #expect(!recorder.restoreTracker().isActive)
 }
+
+@Test @MainActor func unusableSavedStateClosesTheOrphanedWalk() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let context = ModelContext(container)
+    let walk = Walk(startedAt: t0)
+    walk.distanceMeters = 500
+    walk.trackerState = Data("not json".utf8)
+    context.insert(walk)
+    let sample = WalkSampleRecord(WalkSample(at: t0 + 90, speedHundredthsKmh: 300, distanceMeters: 500, treadmillSteps: 50, heartRate: nil, cadence: nil))
+    context.insert(sample)
+    sample.walk = walk
+    try! context.save()
+
+    let recorder = WalkRecorder(context: ModelContext(container))
+    #expect(!recorder.restoreTracker().isActive)
+    let walks = recorder.allWalks()
+    #expect(walks.count == 1)
+    #expect(!walks[0].isActive)
+    #expect(walks[0].endedAt == t0 + 90)
+    #expect(walks[0].trackerState == nil)
+}
+
+@Test @MainActor func unusableSavedStateDeletesOrphanWithNoDistance() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let context = ModelContext(container)
+    context.insert(Walk(startedAt: t0))
+    try! context.save()
+
+    let recorder = WalkRecorder(context: ModelContext(container))
+    #expect(!recorder.restoreTracker().isActive)
+    #expect(recorder.allWalks().isEmpty)
+}
