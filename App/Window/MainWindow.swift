@@ -7,6 +7,7 @@ import TreadmillCore
 struct MainWindow: View {
     let state: AppState
     let settings: AppSettings
+    let launchAtLogin: LaunchAtLogin
     @Bindable var model: MainWindowModel
 
     var body: some View {
@@ -24,7 +25,7 @@ struct MainWindow: View {
             case .history:
                 HistoryView(units: settings.units)
             case .settings:
-                ContentUnavailableView("Settings are coming soon", systemImage: "gearshape")
+                SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
             }
         }
         .frame(minWidth: 600, minHeight: 420)

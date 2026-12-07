@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KeyboardShortcuts
 import Observation
 import os
 import TreadmillCore
@@ -19,7 +20,8 @@ enum BeltState: Equatable, Sendable {
 /// keyboard shortcuts all read from and call into this.
 ///
 /// Commands go to the treadmill only from `speedUp()`, `speedDown()`, `primaryAction()`,
-/// `pauseOrResume()` and `startWalk()`. Nothing else here ever sends one.
+/// `pauseOrResume()` and `startWalk()`. Nothing else here ever sends one. The keyboard shortcuts
+/// call only those, once `connectShortcuts()` has run.
 @Observable @MainActor final class AppState {
     /// How long a speed the Mac sent stays the basis for the next press.
     static let sentTargetLifetime: TimeInterval = 2
@@ -104,6 +106,29 @@ enum BeltState: Equatable, Sendable {
     isolated deinit {
         tickTimer?.cancel()
         sleepObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+    }
+
+    // MARK: Shortcuts and settings
+
+    /// Makes the global keyboard shortcuts call the owner commands.
+    ///
+    /// The app calls this once at launch. It isn't part of `init`, because unit tests make
+    /// many app states and must never take over the owner's keys.
+    func connectShortcuts() {
+        KeyboardShortcuts.onKeyUp(for: .speedUp) { [weak self] in Task { await self?.speedUp() } }
+        KeyboardShortcuts.onKeyUp(for: .speedDown) { [weak self] in Task { await self?.speedDown() } }
+        KeyboardShortcuts.onKeyUp(for: .pauseResume) { [weak self] in Task { await self?.pauseOrResume() } }
+        KeyboardShortcuts.onKeyUp(for: .startWalk) { [weak self] in Task { await self?.startWalk() } }
+    }
+
+    /// Forgets the remembered treadmill and strap, disconnects, and looks for them again.
+    func forgetDevices() {
+        link.forgetDevices()
+    }
+
+    /// Every saved walk, for exporting.
+    func allWalks() -> [Walk] {
+        recorder.allWalks()
     }
 
     // MARK: Owner commands

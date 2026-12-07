@@ -19,7 +19,12 @@ import TreadmillCore
         if nextResult != .success { throw .rejected(nextResult) }
     }
 
-    func forgetDevices() {}
+    /// How many times `forgetDevices` was called.
+    var forgetCount = 0
+
+    func forgetDevices() {
+        forgetCount += 1
+    }
 
     /// Delivers `event` as if it came from the devices.
     func emit(_ event: LinkEvent) {

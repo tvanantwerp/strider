@@ -8,6 +8,7 @@ struct TreadmillControllerApp: App {
     @State private var settings: AppSettings
     @State private var state: AppState
     @State private var mainWindow = MainWindowModel()
+    private let launchAtLogin: LaunchAtLogin
     private let container: ModelContainer
 
     /// Builds the app state and starts the link to the treadmill and strap.
@@ -15,6 +16,7 @@ struct TreadmillControllerApp: App {
     /// Unit tests run inside this app, so while they do it uses a simulated link that never ticks
     /// and an in-memory store: tests must never ask for Bluetooth or touch the owner's walks.
     /// `-simulate YES` also keeps its pretend walks in memory, out of the owner's history.
+    /// Neither kind of run touches the owner's login items, and tests don't take over the keyboard shortcuts.
     init() {
         let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         let settings = AppSettings()
@@ -32,9 +34,18 @@ struct TreadmillControllerApp: App {
         container.mainContext.autosaveEnabled = false
         let recorder = WalkRecorder(context: container.mainContext)
 
+        let state = AppState(link: link, recorder: recorder, settings: settings)
+        let loginItem: LoginItemService? = isHostingTests || SimulatedLink.isRequested ? nil : MainAppLoginItem()
+        let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
+        launchAtLogin.setUpAtLaunch()
+        if !isHostingTests {
+            state.connectShortcuts()
+        }
+
         self.container = container
+        self.launchAtLogin = launchAtLogin
         _settings = State(initialValue: settings)
-        _state = State(initialValue: AppState(link: link, recorder: recorder, settings: settings))
+        _state = State(initialValue: state)
     }
 
     var body: some Scene {
@@ -46,9 +57,14 @@ struct TreadmillControllerApp: App {
         .menuBarExtraStyle(.window)
 
         Window("Treadmill", id: "main") {
-            MainWindow(state: state, settings: settings, model: mainWindow)
+            MainWindow(state: state, settings: settings, launchAtLogin: launchAtLogin, model: mainWindow)
         }
         .defaultLaunchBehavior(.suppressed)
         .modelContainer(container)
+
+        Settings {
+            SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
+                .frame(width: 460, height: 500)
+        }
     }
 }
