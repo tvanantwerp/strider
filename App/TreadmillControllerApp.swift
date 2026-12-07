@@ -1,15 +1,52 @@
+import SwiftData
 import SwiftUI
 
-/// The menu bar app. For now it only shows the walking figure and a placeholder panel.
+/// The menu bar app: the walking figure and live numbers in the menu bar, the panel under it,
+/// and the main window for history and settings.
 @main
 struct TreadmillControllerApp: App {
+    @State private var settings: AppSettings
+    @State private var state: AppState
+    @State private var mainWindow = MainWindowModel()
+    private let container: ModelContainer
+
+    /// Builds the app state and starts the link to the treadmill and strap.
+    ///
+    /// Unit tests run inside this app, so while they do it uses a simulated link that never ticks
+    /// and an in-memory store: tests must never ask for Bluetooth or touch the owner's walks.
+    /// `-simulate YES` also keeps its pretend walks in memory, out of the owner's history.
+    init() {
+        let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let settings = AppSettings()
+        let link: DeviceLink
+        if isHostingTests {
+            link = SimulatedLink(tickInterval: nil)
+        } else if SimulatedLink.isRequested {
+            link = SimulatedLink()
+        } else {
+            link = BluetoothLink(settings: settings)
+        }
+        let container = WalkRecorder.makeContainer(inMemory: isHostingTests || SimulatedLink.isRequested)
+        let recorder = WalkRecorder(context: ModelContext(container))
+
+        self.container = container
+        _settings = State(initialValue: settings)
+        _state = State(initialValue: AppState(link: link, recorder: recorder, settings: settings))
+    }
+
     var body: some Scene {
         MenuBarExtra {
-            Text("Treadmill Controller")
-                .padding()
+            PanelView(state: state, settings: settings, mainWindow: mainWindow)
         } label: {
-            Image(systemName: "figure.walk")
+            MenuBarLabel(state: state, settings: settings)
         }
         .menuBarExtraStyle(.window)
+
+        Window("Treadmill", id: "main") {
+            Text("History and settings will appear here.")
+                .padding(40)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .modelContainer(container)
     }
 }
