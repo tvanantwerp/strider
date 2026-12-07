@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftData
 import Testing
@@ -29,10 +30,12 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
 @MainActor private struct Harness {
     let fake = FakeLink()
     let clock = Clock()
-    let container = WalkRecorder.makeContainer(inMemory: true)
+    let container: ModelContainer
     let state: AppState
 
-    init(units: UnitSystem = .imperial) {
+    /// - Parameter container: The walk store. Pass one that already holds an active walk to test a restore.
+    init(units: UnitSystem = .imperial, container: ModelContainer = WalkRecorder.makeContainer(inMemory: true)) {
+        self.container = container
         let suite = "AppStateTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         let settings = AppSettings(defaults: defaults)
@@ -284,4 +287,98 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     h.fake.nextResult = .failed
     await h.state.pauseOrResume()
     #expect(h.state.beltState == .moving)
+}
+
+@Test @MainActor func plusAfterAResumeStepsFromTheRestartSpeed() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    h.beltReading(speed: 60, distance: 102, elapsed: 62)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.startOrResume, .setSpeed(hundredthsKmh: 170)])
+}
+
+@Test @MainActor func resumeDuringThePauseHoldForgetsTheOldTargets() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.targetSpeed(560))
+    await h.state.speedUp()
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 570), .pause, .startOrResume, .setSpeed(hundredthsKmh: 260)])
+}
+
+@Test @MainActor func plusAfterAStartFromIdleStepsFromTheRestartSpeed() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    await h.state.startWalk()
+    h.beltReading(speed: 60)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.startOrResume, .setSpeed(hundredthsKmh: 170)])
+}
+
+@Test @MainActor func doublePausePressNeverResumes() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.sendDelay = .milliseconds(50)
+    let state = h.state
+    let first = Task { await state.pauseOrResume() }
+    let second = Task { await state.pauseOrResume() }
+    await first.value
+    await second.value
+    #expect(h.fake.sent == [.pause, .pause])
+}
+
+@Test @MainActor func pauseHoldEndsWhenTheBeltSpeedsUpAgain() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 280, distance: 103, elapsed: 63)
+    #expect(h.state.beltState == .moving)
+    await h.state.pauseOrResume()
+    #expect(h.fake.sent == [.pause, .pause])
+}
+
+@Test @MainActor func newerAnnouncedTargetBeatsAnEarlierMacTarget() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 420)
+    await h.state.speedUp()
+    h.fake.emit(.targetSpeed(510))
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 430), .setSpeed(hundredthsKmh: 520)])
+}
+
+@Test @MainActor func restoredWalkWakeAndTicksSendNothing() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let saver = WalkRecorder(context: ModelContext(container), now: { t0 })
+    var saved = WalkTracker()
+    saver.record(saved.ingest(TreadmillReading(
+        speedHundredthsKmh: 400, distanceMeters: 500, kilocalories: 30, elapsedSeconds: 300, steps: 700
+    ), at: t0), tracker: saved)
+
+    let h = Harness(container: container)
+    #expect(h.state.beltState == .paused)
+    h.fake.emit(.treadmillConnected)
+    let workspace = NSWorkspace.shared.notificationCenter
+    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    for second in 1...5 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    #expect(h.state.beltState == .paused)
+    #expect(h.fake.sent == [])
 }

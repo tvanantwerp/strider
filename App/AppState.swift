@@ -23,6 +23,9 @@ enum BeltState: Equatable, Sendable {
 @Observable @MainActor final class AppState {
     /// How long a speed the Mac sent stays the basis for the next press.
     static let sentTargetLifetime: TimeInterval = 2
+    /// The speed the belt restarts at after a start or resume, in 0.01 km/h, whatever it was before.
+    /// The treadmill doesn't announce it. See check 4 in docs/hardware-notes.md.
+    static let restartSpeed = 160
     static let startFailedMessage = "Couldn't start the belt from the Mac. Use the treadmill's own buttons."
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "commands")
@@ -43,27 +46,35 @@ enum BeltState: Equatable, Sendable {
 
     var beltState: BeltState {
         guard tracker.isActive else { return .idle }
-        if pausedByMac { return .paused }
+        if pauseHold != nil { return .paused }
         return tracker.isBeltMoving ? .moving : .paused
     }
 
     private var tracker: WalkTracker
-    /// True from when the treadmill accepts a pause from the Mac until the belt stops, a resume is
-    /// accepted, or the treadmill disconnects.
+    /// Set from when the treadmill accepts a pause from the Mac until the belt stops, a resume is
+    /// accepted, the treadmill disconnects, or the belt speeds up again (someone resumed it from the panel).
     ///
     /// The belt takes about 5 seconds to slow down after a pause, and its readings show a speed above 0
     /// all that time. Without this, the speed buttons would stay live and could speed the paused belt back up.
-    private var pausedByMac = false
+    private var pauseHold: PauseHold?
+
+    /// What the pause hold remembers.
+    private struct PauseHold {
+        /// The speed in the last reading since the pause, or nil if none has arrived yet.
+        var lastSpeed: Int?
+    }
 
     @ObservationIgnored private let link: DeviceLink
     @ObservationIgnored private let recorder: WalkRecorder
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let now: () -> Date
 
-    /// The last speed the treadmill accepted from the Mac, and when.
+    /// The last speed the treadmill accepted from the Mac, and when. Dropped when a newer target is announced.
     @ObservationIgnored private var lastSentTarget: (speed: Int, at: Date)?
     /// The last target speed the treadmill announced, from the Mac or its own panel buttons.
     @ObservationIgnored private var announcedTarget: Int?
+    /// `restartSpeed` after a start or resume, until a newer target is known or the belt reaches it.
+    @ObservationIgnored private var restartTarget: Int?
     /// The owner's most recent command, which the next one waits for.
     @ObservationIgnored private var commandInProgress: Task<Void, Never>?
     @ObservationIgnored private var tickTimer: Task<Void, Never>?
@@ -108,9 +119,13 @@ enum BeltState: Equatable, Sendable {
     }
 
     /// The panel's main button: Start when idle, Pause while moving, Resume while paused.
+    ///
+    /// Like `pauseOrResume()` and `startWalk()`, it decides what to do from the belt's state when pressed,
+    /// not after earlier presses finish, so pressing Pause twice sends two pauses rather than a pause and a resume.
     func primaryAction() async {
+        let state = beltState
         await inTurn { [self] in
-            switch beltState {
+            switch state {
             case .idle: await startOrResume()
             case .moving: await pause()
             case .paused: await startOrResume()
@@ -121,8 +136,9 @@ enum BeltState: Equatable, Sendable {
     /// Pauses a moving belt or resumes a paused one. Does nothing when no walk is in progress,
     /// so a stray key press can't start the belt while nobody is on it.
     func pauseOrResume() async {
+        let state = beltState
         await inTurn { [self] in
-            switch beltState {
+            switch state {
             case .idle: return
             case .moving: await pause()
             case .paused: await startOrResume()
@@ -130,10 +146,11 @@ enum BeltState: Equatable, Sendable {
         }
     }
 
-    /// Starts the belt. Does nothing while it is already moving.
+    /// Starts the belt. Does nothing if it was moving when pressed.
     func startWalk() async {
+        let state = beltState
         await inTurn { [self] in
-            guard beltState != .moving else { return }
+            guard state != .moving else { return }
             await startOrResume()
         }
     }
@@ -155,30 +172,43 @@ enum BeltState: Equatable, Sendable {
         guard target != basis else { return }
         if await send(.setSpeed(hundredthsKmh: target)) {
             lastSentTarget = (target, now())
+            restartTarget = nil
         }
     }
 
     /// The speed to step from.
     ///
     /// The belt takes several seconds to reach a new target, so the reported speed lags behind.
-    /// Stepping from it mid-change could slow the belt when the owner pressed +. So this prefers a
-    /// target the Mac just sent, then the target the treadmill last announced, and only then the reading.
+    /// Stepping from it mid-change could slow the belt when the owner pressed +. So this prefers the
+    /// newer of a target the Mac sent under 2 s ago and the target the treadmill last announced
+    /// (a new announcement drops the Mac's older target), then the restart speed after a start or
+    /// resume, and only then the reading.
     private func speedBasis() -> Int? {
         if let lastSentTarget, now().timeIntervalSince(lastSentTarget.at) < Self.sentTargetLifetime {
             return lastSentTarget.speed
         }
-        return announcedTarget ?? latest?.speedHundredthsKmh
+        return announcedTarget ?? restartTarget ?? latest?.speedHundredthsKmh
+    }
+
+    /// Forgets every speed target, because a pause or a restart makes them all out of date.
+    private func forgetTargets() {
+        lastSentTarget = nil
+        announcedTarget = nil
+        restartTarget = nil
     }
 
     private func pause() async {
         if await send(.pause) {
-            pausedByMac = true
+            forgetTargets()
+            pauseHold = PauseHold()
         }
     }
 
     private func startOrResume() async {
         if await send(.startOrResume) {
-            pausedByMac = false
+            forgetTargets()
+            restartTarget = Self.restartSpeed
+            pauseHold = nil
         } else {
             message = Self.startFailedMessage
         }
@@ -205,8 +235,8 @@ enum BeltState: Equatable, Sendable {
             treadmillConnected = true
         case .treadmillDisconnected:
             treadmillConnected = false
-            announcedTarget = nil
-            pausedByMac = false
+            forgetTargets()
+            pauseHold = nil
             tracker.treadmillDisconnected(at: time)
             record([])
         case .strapConnected:
@@ -218,13 +248,16 @@ enum BeltState: Equatable, Sendable {
             record([])
         case .reading(let reading):
             latest = reading
-            if reading.speedHundredthsKmh == 0 {
-                announcedTarget = nil
-                pausedByMac = false
-            }
+            updateTargetsAndHold(speed: reading.speedHundredthsKmh)
             record(tracker.ingest(reading, at: time))
         case .targetSpeed(let speed):
-            announcedTarget = speed > 0 ? speed : nil
+            if speed > 0 {
+                announcedTarget = speed
+                lastSentTarget = nil
+                restartTarget = nil
+            } else {
+                announcedTarget = nil
+            }
         case .heartRate(let bpm):
             heartRate = bpm
             tracker.ingestHeartRate(bpm, at: time)
@@ -237,7 +270,27 @@ enum BeltState: Equatable, Sendable {
         }
     }
 
-    private func tick() {
+    /// Applies what a reading's speed says about the speed targets and the pause hold.
+    ///
+    /// The restart target survives a reading of 0, because after a resume the readings can start at 0 and climb.
+    private func updateTargetsAndHold(speed: Int) {
+        if speed == 0 {
+            announcedTarget = nil
+            pauseHold = nil
+        } else if let hold = pauseHold {
+            if let lastSpeed = hold.lastSpeed, speed > lastSpeed {
+                pauseHold = nil
+            } else {
+                pauseHold = PauseHold(lastSpeed: speed)
+            }
+        }
+        if speed >= Self.restartSpeed {
+            restartTarget = nil
+        }
+    }
+
+    /// Moves the walk's timeout clock on. The 1 s timer calls this; tests call it directly.
+    func tick() {
         record(tracker.tick(now: now()))
     }
 
