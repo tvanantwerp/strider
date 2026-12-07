@@ -21,7 +21,13 @@ struct SettingsView: View {
                     Text("Miles").tag(UnitSystem.imperial)
                     Text("Kilometres").tag(UnitSystem.metric)
                 }
-                Toggle("Launch at login", isOn: Binding(get: { settings.launchAtLogin }, set: { launchAtLogin.set($0) }))
+                Toggle(isOn: Binding(get: { settings.launchAtLogin }, set: { launchAtLogin.set($0) })) {
+                    Text("Launch at login")
+                    if !launchAtLogin.canChange {
+                        Text("Can't be changed in a simulated run.")
+                    }
+                }
+                .disabled(!launchAtLogin.canChange)
             }
 
             Section {
@@ -53,6 +59,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { launchAtLogin.refresh() }
         .confirmationDialog("Forget the treadmill and strap?", isPresented: $confirmingForget) {
             Button("Forget devices", role: .destructive) { state.forgetDevices() }
         } message: {

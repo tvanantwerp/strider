@@ -7,6 +7,7 @@ import TreadmillCore
     private enum Key {
         static let units = "units"
         static let launchAtLogin = "launchAtLogin"
+        static let loginItemSetUp = "loginItemSetUp"
         static let treadmillID = "treadmillID"
         static let strapID = "strapID"
     }
@@ -21,6 +22,12 @@ import TreadmillCore
     /// Whether the app opens when the owner logs in. On unless the owner turns it off.
     var launchAtLogin: Bool {
         didSet { defaults.set(launchAtLogin, forKey: Key.launchAtLogin) }
+    }
+
+    /// Whether the app has already added its login item on its first real launch.
+    /// After that, the login item's real state decides `launchAtLogin`.
+    var loginItemSetUp: Bool {
+        didSet { defaults.set(loginItemSetUp, forKey: Key.loginItemSetUp) }
     }
 
     /// The Bluetooth identifier of the treadmill found last time, so the app reconnects to that one.
@@ -38,6 +45,7 @@ import TreadmillCore
         self.defaults = defaults
         units = defaults.string(forKey: Key.units).flatMap(UnitSystem.init(rawValue:)) ?? .imperial
         launchAtLogin = defaults.object(forKey: Key.launchAtLogin) as? Bool ?? true
+        loginItemSetUp = defaults.bool(forKey: Key.loginItemSetUp)
         treadmillID = defaults.string(forKey: Key.treadmillID).flatMap(UUID.init(uuidString:))
         strapID = defaults.string(forKey: Key.strapID).flatMap(UUID.init(uuidString:))
     }

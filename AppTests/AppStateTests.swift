@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import KeyboardShortcuts
 import SwiftData
 import Testing
 import TreadmillCore
@@ -381,4 +382,49 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     }
     #expect(h.state.beltState == .paused)
     #expect(h.fake.sent == [])
+}
+
+/// Collects what `connectShortcuts` registers, instead of taking over real global keys.
+@MainActor private final class ShortcutRecorder {
+    var registered: [(name: KeyboardShortcuts.Name, command: @MainActor @Sendable () async -> Void)] = []
+
+    func register(_ name: KeyboardShortcuts.Name, _ command: @escaping @MainActor @Sendable () async -> Void) {
+        registered.append((name, command))
+    }
+
+    func command(for name: KeyboardShortcuts.Name) -> (@MainActor @Sendable () async -> Void)? {
+        registered.first { $0.name == name }?.command
+    }
+}
+
+@Test @MainActor func connectingShortcutsTwiceRegistersOnce() {
+    let h = Harness()
+    let shortcuts = ShortcutRecorder()
+    h.state.connectShortcuts(using: shortcuts.register)
+    h.state.connectShortcuts(using: shortcuts.register)
+    #expect(shortcuts.registered.map(\.name) == [.speedUp, .speedDown, .pauseResume, .startWalk])
+}
+
+@Test @MainActor func shortcutsCallTheirOwnCommands() async throws {
+    let h = Harness(units: .imperial)
+    let shortcuts = ShortcutRecorder()
+    h.state.connectShortcuts(using: shortcuts.register)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+
+    try #require(shortcuts.command(for: .speedUp) != nil)
+    await shortcuts.command(for: .speedUp)?()
+    guard case .setSpeed(let up)? = h.fake.sent.last else { Issue.record("speed up sent \(h.fake.sent)"); return }
+    #expect(up > 400)
+
+    await shortcuts.command(for: .speedDown)?()
+    guard case .setSpeed(let down)? = h.fake.sent.last else { Issue.record("speed down sent \(h.fake.sent)"); return }
+    #expect(down < up)
+
+    await shortcuts.command(for: .pauseResume)?()
+    #expect(h.fake.sent.last == .pause)
+
+    await shortcuts.command(for: .startWalk)?()
+    #expect(h.fake.sent.last == .startOrResume)
+    #expect(h.fake.sent.count == 4)
 }

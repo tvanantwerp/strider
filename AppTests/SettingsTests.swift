@@ -50,28 +50,77 @@ import TreadmillCore
     try body(AppSettings(defaults: defaults))
 }
 
-@Test @MainActor func launchRegistersWhenTheSettingIsOn() {
+@Test @MainActor func firstLaunchRegistersWhenTheSettingIsOn() {
     withSettings { settings in
         let item = FakeLoginItem()
         LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
         #expect(item.calls == ["register"])
+        #expect(settings.launchAtLogin == true)
+        #expect(settings.loginItemSetUp == true)
     }
 }
 
-@Test @MainActor func launchDoesNotRegisterAgainWhenAlreadyRegistered() {
+@Test @MainActor func firstLaunchDoesNotRegisterAgainWhenAlreadyRegistered() {
     withSettings { settings in
         let item = FakeLoginItem()
         item.isRegistered = true
         LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
         #expect(item.calls.isEmpty)
+        #expect(settings.loginItemSetUp == true)
     }
 }
 
-@Test @MainActor func launchLeavesTheLoginItemAloneWhenTheSettingIsOff() {
+@Test @MainActor func firstLaunchLeavesTheLoginItemAloneWhenTheSettingIsOff() {
     withSettings { settings in
         settings.launchAtLogin = false
         let item = FakeLoginItem()
         LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
+        #expect(item.calls.isEmpty)
+        #expect(settings.launchAtLogin == false)
+    }
+}
+
+@Test @MainActor func aFailedFirstRegisterTurnsTheSettingOff() {
+    withSettings { settings in
+        let item = FakeLoginItem()
+        item.failNext = true
+        LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
+        #expect(item.calls == ["register"])
+        #expect(settings.launchAtLogin == false)
+    }
+}
+
+@Test @MainActor func laterLaunchDoesNotReAddARemovedLoginItem() {
+    withSettings { settings in
+        settings.loginItemSetUp = true
+        let item = FakeLoginItem()
+        LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
+        #expect(item.calls.isEmpty)
+        #expect(settings.launchAtLogin == false)
+    }
+}
+
+@Test @MainActor func laterLaunchTurnsTheSettingOnWhenTheLoginItemIsThere() {
+    withSettings { settings in
+        settings.loginItemSetUp = true
+        settings.launchAtLogin = false
+        let item = FakeLoginItem()
+        item.isRegistered = true
+        LaunchAtLogin(settings: settings, service: item).setUpAtLaunch()
+        #expect(item.calls.isEmpty)
+        #expect(settings.launchAtLogin == true)
+    }
+}
+
+@Test @MainActor func refreshFollowsTheRealLoginItem() {
+    withSettings { settings in
+        let item = FakeLoginItem()
+        let launch = LaunchAtLogin(settings: settings, service: item)
+        launch.refresh()
+        #expect(settings.launchAtLogin == false)
+        item.isRegistered = true
+        launch.refresh()
+        #expect(settings.launchAtLogin == true)
         #expect(item.calls.isEmpty)
     }
 }
@@ -99,12 +148,15 @@ import TreadmillCore
     }
 }
 
-@Test @MainActor func withoutALoginItemOnlyTheSettingChanges() {
+@Test @MainActor func withoutALoginItemNothingChanges() {
     withSettings { settings in
         let launch = LaunchAtLogin(settings: settings, service: nil)
+        #expect(launch.canChange == false)
         launch.setUpAtLaunch()
+        launch.refresh()
         launch.set(false)
-        #expect(settings.launchAtLogin == false)
+        #expect(settings.launchAtLogin == true)
+        #expect(settings.loginItemSetUp == false)
     }
 }
 

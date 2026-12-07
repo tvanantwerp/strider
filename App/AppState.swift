@@ -81,6 +81,7 @@ enum BeltState: Equatable, Sendable {
     @ObservationIgnored private var commandInProgress: Task<Void, Never>?
     @ObservationIgnored private var tickTimer: Task<Void, Never>?
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var shortcutsConnected = false
 
     /// Restores any walk in progress, starts the link and the 1 s clock tick, and listens for the Mac sleeping and waking.
     ///
@@ -110,15 +111,26 @@ enum BeltState: Equatable, Sendable {
 
     // MARK: Shortcuts and settings
 
+    /// Hooks one shortcut up to one owner command. Tests pass their own so no real global keys are taken.
+    typealias ShortcutRegistrar = @MainActor (KeyboardShortcuts.Name, @escaping @MainActor @Sendable () async -> Void) -> Void
+
+    /// Registers a real global hotkey that runs the command when the keys are released.
+    static let globalHotkeys: ShortcutRegistrar = { name, command in
+        KeyboardShortcuts.onKeyUp(for: name) { Task { await command() } }
+    }
+
     /// Makes the global keyboard shortcuts call the owner commands.
     ///
     /// The app calls this once at launch. It isn't part of `init`, because unit tests make
-    /// many app states and must never take over the owner's keys.
-    func connectShortcuts() {
-        KeyboardShortcuts.onKeyUp(for: .speedUp) { [weak self] in Task { await self?.speedUp() } }
-        KeyboardShortcuts.onKeyUp(for: .speedDown) { [weak self] in Task { await self?.speedDown() } }
-        KeyboardShortcuts.onKeyUp(for: .pauseResume) { [weak self] in Task { await self?.pauseOrResume() } }
-        KeyboardShortcuts.onKeyUp(for: .startWalk) { [weak self] in Task { await self?.startWalk() } }
+    /// many app states and must never take over the owner's keys. Calling it again does nothing,
+    /// so a key press can never send its command twice.
+    func connectShortcuts(using register: ShortcutRegistrar = AppState.globalHotkeys) {
+        guard !shortcutsConnected else { return }
+        shortcutsConnected = true
+        register(.speedUp) { [weak self] in await self?.speedUp() }
+        register(.speedDown) { [weak self] in await self?.speedDown() }
+        register(.pauseResume) { [weak self] in await self?.pauseOrResume() }
+        register(.startWalk) { [weak self] in await self?.startWalk() }
     }
 
     /// Forgets the remembered treadmill and strap, disconnects, and looks for them again.

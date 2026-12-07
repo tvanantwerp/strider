@@ -16,6 +16,7 @@ import TreadmillCore
         let settings = AppSettings(defaults: defaults)
         #expect(settings.units == .imperial)
         #expect(settings.launchAtLogin == true)
+        #expect(settings.loginItemSetUp == false)
         #expect(settings.treadmillID == nil)
         #expect(settings.strapID == nil)
     }
@@ -28,12 +29,14 @@ import TreadmillCore
         let first = AppSettings(defaults: defaults)
         first.units = .metric
         first.launchAtLogin = false
+        first.loginItemSetUp = true
         first.treadmillID = treadmill
         first.strapID = strap
 
         let second = AppSettings(defaults: defaults)
         #expect(second.units == .metric)
         #expect(second.launchAtLogin == false)
+        #expect(second.loginItemSetUp == true)
         #expect(second.treadmillID == treadmill)
         #expect(second.strapID == strap)
     }
