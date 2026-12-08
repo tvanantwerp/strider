@@ -17,6 +17,13 @@ import TreadmillCore
     #expect(WalkSampleRecord(sample).sample == sample)
 }
 
-@Test @MainActor func mainWindowOpensOnHistory() {
-    #expect(MainWindowModel().tab == .history)
+@Test @MainActor func mainWindowStartsOnNow() {
+    #expect(MainWindowModel().tab == .now)
+}
+
+@Test @MainActor func showNowTurnsTheWindowBackToNow() {
+    let model = MainWindowModel()
+    model.tab = .settings
+    model.showNow()
+    #expect(model.tab == .now)
 }

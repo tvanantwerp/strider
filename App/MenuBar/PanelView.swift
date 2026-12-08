@@ -126,7 +126,7 @@ struct PanelView: View {
             .tint(.red)
             Spacer()
             Button("History & Settings…") {
-                mainWindow.tab = .history
+                mainWindow.showNow()
                 openWindow(id: "main")
                 NSApp.activate()
             }
