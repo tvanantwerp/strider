@@ -9,6 +9,10 @@ import TreadmillCore
 ///
 /// `-simulateOffAfter <seconds>` also turns the pretend treadmill and strap off that many seconds
 /// after launch, so the walk ends 2 minutes later, as when the real treadmill is switched off.
+///
+/// The pretend strap connects only while the app wants it, and reports skin contact.
+/// `-simulateStrapOffAfter <seconds>` makes it report no skin contact from that many seconds
+/// after launch, as if the owner took it off.
 @MainActor final class SimulatedLink: DeviceLink {
     /// What the pretend belt is doing.
     private enum Phase: Equatable {
@@ -37,12 +41,20 @@ import TreadmillCore
         return seconds > 0 ? seconds : nil
     }
 
+    /// The seconds given with `-simulateStrapOffAfter`, or nil when it wasn't given.
+    static var requestedStrapOffAfterSeconds: Int? {
+        let seconds = UserDefaults.standard.integer(forKey: "simulateStrapOffAfter")
+        return seconds > 0 ? seconds : nil
+    }
+
     var onEvent: ((LinkEvent) -> Void)?
 
     private let tickInterval: Duration?
     private let commandDelay: Duration
     private let offAfterSeconds: Int?
+    private let strapOffAfterSeconds: Int?
     private var isStarted = false
+    private var strapIsConnected = false
     /// True once the pretend devices have turned off. Nothing more happens after that.
     private var isOff = false
     private var secondsSinceStart = 0
@@ -60,17 +72,23 @@ import TreadmillCore
     ///   - tickInterval: How often the pretend devices report. Tests pass nil and call `advance()` themselves.
     ///   - commandDelay: How long a command takes to be accepted, like the real round trip.
     ///   - offAfterSeconds: When set, the pretend treadmill and strap disconnect for good after this many seconds.
-    init(tickInterval: Duration? = .seconds(1), commandDelay: Duration = .milliseconds(200), offAfterSeconds: Int? = nil) {
+    ///   - strapOffAfterSeconds: When set, the pretend strap reports no skin contact after this many seconds.
+    init(
+        tickInterval: Duration? = .seconds(1),
+        commandDelay: Duration = .milliseconds(200),
+        offAfterSeconds: Int? = nil,
+        strapOffAfterSeconds: Int? = nil
+    ) {
         self.tickInterval = tickInterval
         self.commandDelay = commandDelay
         self.offAfterSeconds = offAfterSeconds
+        self.strapOffAfterSeconds = strapOffAfterSeconds
     }
 
     func start() {
         guard !isStarted else { return }
         isStarted = true
         onEvent?(.treadmillConnected)
-        onEvent?(.strapConnected)
         guard let tickInterval else { return }
         Task { [weak self] in
             while true {
@@ -105,12 +123,18 @@ import TreadmillCore
         }
     }
 
+    func setStrapWanted(_ wanted: Bool) {
+        guard isStarted, !isOff, wanted != strapIsConnected else { return }
+        strapIsConnected = wanted
+        onEvent?(wanted ? .strapConnected : .strapDisconnected)
+    }
+
     func forgetDevices() {
         guard !isOff else { return }
         onEvent?(.treadmillDisconnected)
-        onEvent?(.strapDisconnected)
+        if strapIsConnected { onEvent?(.strapDisconnected) }
         onEvent?(.treadmillConnected)
-        onEvent?(.strapConnected)
+        if strapIsConnected { onEvent?(.strapConnected) }
     }
 
     /// Moves the pretend world forward by one second and sends that second's events.
@@ -120,7 +144,10 @@ import TreadmillCore
         if let offAfterSeconds, secondsSinceStart > offAfterSeconds {
             isOff = true
             onEvent?(.treadmillDisconnected)
-            onEvent?(.strapDisconnected)
+            if strapIsConnected {
+                strapIsConnected = false
+                onEvent?(.strapDisconnected)
+            }
             return
         }
         switch phase {
@@ -153,8 +180,16 @@ import TreadmillCore
             }
         }
         heartRate = min(110, max(90, heartRate + Int.random(in: -2...2)))
-        onEvent?(.heartRate(heartRate))
-        onEvent?(.cadence(speed > 0 ? 49 : 0))
+        sendStrapValues()
+    }
+
+    /// Sends the pretend strap's values for this second, if it is connected.
+    private func sendStrapValues() {
+        guard strapIsConnected else { return }
+        let isWorn = strapOffAfterSeconds.map { secondsSinceStart <= $0 } ?? true
+        onEvent?(.sensorContact(isWorn))
+        if isWorn { onEvent?(.heartRate(heartRate)) }
+        onEvent?(.cadence(isWorn && speed > 0 ? 49 : 0))
     }
 
     /// Adds one second of walking at the current speed to the counters.
