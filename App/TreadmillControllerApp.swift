@@ -1,3 +1,4 @@
+import AppKit
 import SwiftData
 import SwiftUI
 
@@ -33,6 +34,11 @@ struct TreadmillControllerApp: App {
         // ends. Autosave is off so the recorder alone decides when to write to disk.
         container.mainContext.autosaveEnabled = false
         let recorder = WalkRecorder(context: container.mainContext)
+        // Quitting mid-walk leaves the belt running, and the next launch carries on the same walk.
+        // Saving here keeps the seconds since the last regular save.
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { recorder.saveNow() }
+        }
 
         let state = AppState(link: link, recorder: recorder, settings: settings)
         let loginItem: LoginItemService? = isHostingTests || SimulatedLink.isRequested ? nil : MainAppLoginItem()

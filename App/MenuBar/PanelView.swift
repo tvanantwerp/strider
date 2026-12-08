@@ -138,6 +138,13 @@ struct PanelView: View {
         HStack(spacing: 12) {
             connection("Treadmill", connected: state.treadmillConnected)
             connection("HRM-Pro+", connected: state.strapConnected)
+            Spacer()
+            Button("Quit") {
+                NSApp.terminate(nil)
+            }
+            .buttonStyle(.borderless)
+            .keyboardShortcut("q")
+            .help("Quit Treadmill Controller. The treadmill keeps going, and a walk in progress carries on when you open the app again.")
         }
         .font(.system(size: 11.5))
         .foregroundStyle(.secondary)

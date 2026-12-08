@@ -20,3 +20,11 @@ import TreadmillCore
 @Test @MainActor func mainWindowOpensOnHistory() {
     #expect(MainWindowModel().tab == .history)
 }
+
+/// The app has no menu bar of its own, but its hidden app menu still handles ⌘Q while the main window is in front.
+@Test @MainActor func appMenuQuitsWithCommandQ() {
+    let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+    let quit = items.first { $0.action == #selector(NSApplication.terminate(_:)) }
+    #expect(quit?.keyEquivalent == "q")
+    #expect(quit?.keyEquivalentModifierMask == .command)
+}
