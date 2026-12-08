@@ -12,6 +12,8 @@ struct WalkChart: View {
     let zones: HeartRateZones
 
     @Environment(\.colorScheme) private var colorScheme
+    /// How wide the heart rate chart's axis numbers are, so the zone key can end where the plot area ends.
+    @State private var yAxisWidth: CGFloat = 0
 
     private var heartRatePoints: [(at: Date, bpm: Int)] {
         points.compactMap { point in point.heartRate.map { (point.at, $0) } }
@@ -46,9 +48,11 @@ struct WalkChart: View {
                     Spacer()
                     if !heartRatePoints.isEmpty {
                         zoneKey
+                            .padding(.trailing, yAxisWidth)
                     }
                 }
                 .padding(.top, 8)
+                .padding(.bottom, 4)
                 if heartRatePoints.isEmpty {
                     Text("No heart rate from the strap.")
                         .font(.callout)
@@ -72,6 +76,12 @@ struct WalkChart: View {
                     .chartXScale(domain: timeDomain)
                     .chartYScale(domain: range)
                     .chartYAxis { fixedWidthYAxis }
+                    .chartOverlay { proxy in
+                        GeometryReader { geometry in
+                            let width = proxy.plotFrame.map { geometry.size.width - geometry[$0].maxX } ?? 0
+                            Color.clear.onChange(of: width, initial: true) { yAxisWidth = width }
+                        }
+                    }
                     .frame(minHeight: 110)
                 }
             }
