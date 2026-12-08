@@ -8,9 +8,9 @@ enum MainTab: Hashable {
 }
 
 /// Which tab the main window shows, and how the app behaves while the window is open.
-/// The panel's History & Settings… button sets it to History before opening the window.
+/// It starts on Now, and the panel's Show More… button always opens it on Now.
 @Observable @MainActor final class MainWindowModel {
-    var tab = MainTab.history
+    var tab = MainTab.now
 
     /// SwiftUI's action for opening the main window. Only views can read it, so the menu bar label hands it
     /// over when it appears. The right-click menu and the app menu then open the window through `show(_:)`.

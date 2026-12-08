@@ -11,7 +11,6 @@ struct PanelView: View {
     let settings: AppSettings
     let mainWindow: MainWindowModel
 
-    @Environment(\.openWindow) private var openWindow
 
     private var units: UnitSystem { settings.units }
 
@@ -124,10 +123,8 @@ struct PanelView: View {
             }
             .buttonStyle(SolidButtonStyle(color: state.beltState.primaryActionColor))
             Spacer()
-            Button("History & Settings…") {
-                mainWindow.tab = .history
-                openWindow(id: "main")
-                NSApp.activate()
+            Button("Show More…") {
+                mainWindow.show(.now)
             }
         }
         .controlSize(.large)

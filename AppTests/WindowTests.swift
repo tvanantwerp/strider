@@ -17,8 +17,15 @@ import TreadmillCore
     #expect(WalkSampleRecord(sample).sample == sample)
 }
 
-@Test @MainActor func mainWindowOpensOnHistory() {
-    #expect(MainWindowModel().tab == .history)
+@Test @MainActor func mainWindowStartsOnNow() {
+    #expect(MainWindowModel().tab == .now)
+}
+
+@Test @MainActor func showingNowTurnsTheWindowBackToNow() {
+    let model = MainWindowModel()
+    model.tab = .settings
+    model.show(.now)
+    #expect(model.tab == .now)
 }
 
 /// The app menu handles ⌘Q, both from the panel and while the main window is in front.
