@@ -19,6 +19,15 @@ import TreadmillCore
         if nextResult != .success { throw .rejected(nextResult) }
     }
 
+    /// Every value passed to `setStrapWanted`, in order.
+    var strapWantedCalls: [Bool] = []
+    /// The last value passed to `setStrapWanted`. The strap starts unwanted.
+    var strapWanted: Bool { strapWantedCalls.last ?? false }
+
+    func setStrapWanted(_ wanted: Bool) {
+        strapWantedCalls.append(wanted)
+    }
+
     /// How many times `forgetDevices` was called.
     var forgetCount = 0
 

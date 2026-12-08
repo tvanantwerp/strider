@@ -7,9 +7,11 @@ import TreadmillCore
     let link = SimulatedLink(tickInterval: nil, commandDelay: .zero)
     var events: [LinkEvent] = []
 
+    /// Starts the link and asks for the strap, as the app does once a walk is under way.
     init() {
         link.onEvent = { [unowned self] in events.append($0) }
         link.start()
+        link.setStrapWanted(true)
     }
 
     var readings: [TreadmillReading] {
@@ -93,10 +95,63 @@ import TreadmillCore
     var events: [LinkEvent] = []
     link.onEvent = { events.append($0) }
     link.start()
+    link.setStrapWanted(true)
     for _ in 0..<3 { link.advance() }
     #expect(events.filter { if case .reading = $0 { true } else { false } }.count == 3)
     events = []
     for _ in 0..<10 { link.advance() }
     #expect(events == [.treadmillDisconnected, .strapDisconnected])
     await #expect(throws: LinkError.notConnected) { try await link.send(.startOrResume) }
+}
+
+@Test @MainActor func simulatedStrapConnectsOnlyWhileWanted() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.advance()
+    #expect(events.contains(.treadmillConnected))
+    #expect(!events.contains(.strapConnected))
+    #expect(!events.contains { if case .heartRate = $0 { true } else { false } })
+
+    events = []
+    link.setStrapWanted(true)
+    link.setStrapWanted(true)
+    link.advance()
+    #expect(events.first == .strapConnected)
+    #expect(events.filter { $0 == .strapConnected }.count == 1)
+    #expect(events.contains { if case .heartRate = $0 { true } else { false } })
+
+    events = []
+    link.setStrapWanted(false)
+    link.advance()
+    #expect(events.first == .strapDisconnected)
+    #expect(!events.contains { if case .heartRate = $0 { true } else { false } })
+}
+
+@Test @MainActor func simulatedStrapReportsNoSkinContactAfterTheGivenSeconds() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, strapOffAfterSeconds: 2)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.setStrapWanted(true)
+    link.advance()
+    link.advance()
+    #expect(events.contains(.sensorContact(true)))
+    #expect(!events.contains(.sensorContact(false)))
+    events = []
+    link.advance()
+    #expect(events.contains(.sensorContact(false)))
+    #expect(!events.contains { if case .heartRate = $0 { true } else { false } })
+}
+
+@Test @MainActor func simulatedTreadmillTurningOffDoesNotReportAStrapThatWasNotConnected() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, offAfterSeconds: 1)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.advance()
+    events = []
+    link.advance()
+    #expect(events == [.treadmillDisconnected])
 }

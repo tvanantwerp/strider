@@ -82,6 +82,9 @@ enum BeltState: Equatable, Sendable {
     @ObservationIgnored private var tickTimer: Task<Void, Never>?
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var shortcutsConnected = false
+    @ObservationIgnored private var strapRule = StrapConnectionRule()
+    /// What the link was last told about the strap. The link starts with it unwanted.
+    @ObservationIgnored private var strapWanted = false
 
     /// Restores any walk in progress, starts the link and the 1 s clock tick, and listens for the Mac sleeping and waking.
     ///
@@ -266,6 +269,7 @@ enum BeltState: Equatable, Sendable {
     // MARK: Events
 
     private func handle(_ event: LinkEvent) {
+        defer { updateStrapConnection() }
         let time = now()
         switch event {
         case .treadmillConnected:
@@ -281,12 +285,15 @@ enum BeltState: Equatable, Sendable {
         case .strapDisconnected:
             strapConnected = false
             heartRate = nil
+            strapRule.strapDisconnected()
             tracker.strapDisconnected(at: time)
             record([])
         case .reading(let reading):
             latest = reading
             updateTargetsAndHold(speed: reading.speedHundredthsKmh)
+            let beltWasMoving = tracker.isBeltMoving
             record(tracker.ingest(reading, at: time))
+            if !beltWasMoving, tracker.isBeltMoving { strapRule.beltStartedMoving() }
         case .targetSpeed(let speed):
             if speed > 0 {
                 announcedTarget = speed
@@ -299,6 +306,9 @@ enum BeltState: Equatable, Sendable {
             heartRate = bpm
             tracker.ingestHeartRate(bpm, at: time)
             record([])
+        case .sensorContact(let isTouching):
+            if !isTouching { heartRate = nil }
+            strapRule.sensorContact(isTouching, at: time)
         case .cadence(let perMinute):
             tracker.ingestCadence(perMinute, at: time)
             record([])
@@ -326,9 +336,25 @@ enum BeltState: Equatable, Sendable {
         }
     }
 
-    /// Moves the walk's timeout clock on. The 1 s timer calls this; tests call it directly.
+    /// Moves the walk's timeout clock and the strap's skin contact clock on. The 1 s timer calls this; tests call it directly.
     func tick() {
-        record(tracker.tick(now: now()))
+        let time = now()
+        record(tracker.tick(now: time))
+        strapRule.tick(now: time)
+        updateStrapConnection()
+    }
+
+    /// Tells the link whether to connect to the strap, when that has changed.
+    ///
+    /// The strap is wanted only during a walk with the treadmill connected, and not once it has
+    /// been off the owner's skin for a while. See `StrapConnectionRule`.
+    private func updateStrapConnection() {
+        let wanted = strapRule.wantsStrap(walkIsActive: tracker.isActive, treadmillIsConnected: treadmillConnected)
+        guard wanted != strapWanted else { return }
+        // Set before telling the link, because the link may report the strap's disconnect straight
+        // back into `handle`, which calls this again.
+        strapWanted = wanted
+        link.setStrapWanted(wanted)
     }
 
     /// Updates the live samples from the tracker's events and saves them.

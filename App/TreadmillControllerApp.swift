@@ -24,7 +24,10 @@ struct TreadmillControllerApp: App {
         if isHostingTests {
             link = SimulatedLink(tickInterval: nil)
         } else if SimulatedLink.isRequested {
-            link = SimulatedLink(offAfterSeconds: SimulatedLink.requestedOffAfterSeconds)
+            link = SimulatedLink(
+                offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
+                strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds
+            )
         } else {
             link = BluetoothLink(settings: settings)
         }

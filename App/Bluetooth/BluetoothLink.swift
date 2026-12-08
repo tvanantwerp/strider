@@ -1,4 +1,5 @@
 import CoreBluetooth
+import os
 import TreadmillCore
 
 /// The real connection to the WalkingPad MC11 and the HRM-Pro+ strap over CoreBluetooth.
@@ -22,6 +23,7 @@ import TreadmillCore
     private static let strapNamePrefix = "HRMPro"
     private static let replyTimeout: Duration = .seconds(3)
     private static let connectRetryDelay: Duration = .seconds(2)
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "strap")
 
     /// A control-point write that is waiting for the treadmill's indication.
     private struct PendingReply {
@@ -38,6 +40,10 @@ import TreadmillCore
     private var strap: CBPeripheral?
     private var treadmillIsConnected = false
     private var strapIsConnected = false
+    /// Whether the app wants the strap connected. While false, the strap is neither connected nor looked for.
+    private var strapWanted = false
+    /// Whether the current strap connection has logged if the strap reports skin contact.
+    private var hasLoggedSensorContactSupport = false
     /// Counts treadmill connection drops, so a `send` can tell its connection is gone even after a quick reconnect.
     private var treadmillDrops = 0
     /// The control point, set only once its indications are on, so every command's reply can reach us.
@@ -59,6 +65,21 @@ import TreadmillCore
     func start() {
         guard central == nil else { return }
         central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    /// Connects to the remembered strap, or looks for one, when wanted. When not wanted, cancels the
+    /// connection and forgets the peripheral, keeping its ID, so nothing reconnects to it until it is wanted again.
+    ///
+    /// Cancelling only ends the Mac's connection. A watch connected to the same strap keeps its own.
+    func setStrapWanted(_ wanted: Bool) {
+        guard wanted != strapWanted else { return }
+        strapWanted = wanted
+        if wanted {
+            if central?.state == .poweredOn { connectRememberedDevices() }
+        } else {
+            dropStrap()
+            scanIfSomethingMissing()
+        }
     }
 
     func send(_ command: ControlCommand) async throws(LinkError) {
@@ -144,13 +165,14 @@ import TreadmillCore
     // MARK: Finding and connecting
 
     /// Connects to the remembered devices, then scans for whichever is still missing.
+    /// The strap is left alone unless it is wanted.
     private func connectRememberedDevices() {
         guard let central else { return }
         if treadmill == nil, let id = settings.treadmillID,
            let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
             adoptTreadmill(peripheral)
         }
-        if strap == nil, let id = settings.strapID,
+        if strapWanted, strap == nil, let id = settings.strapID,
            let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
             adoptStrap(peripheral)
         }
@@ -160,7 +182,7 @@ import TreadmillCore
     /// Scans with no service filter, because the treadmill may not advertise its service; matching is by name.
     private func scanIfSomethingMissing() {
         guard let central, central.state == .poweredOn else { return }
-        if treadmill == nil || strap == nil {
+        if treadmill == nil || (strapWanted && strap == nil) {
             if !central.isScanning { central.scanForPeripherals(withServices: nil) }
         } else if central.isScanning {
             central.stopScan()
@@ -183,17 +205,33 @@ import TreadmillCore
 
     /// Cancels both connections without reconnecting, and reports the ones that were up as dropped.
     private func dropBothDevices() {
-        for peripheral in [treadmill, strap].compactMap(\.self) {
-            peripheral.delegate = nil
-            if central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) }
+        if let treadmill {
+            treadmill.delegate = nil
+            if central?.state == .poweredOn { central?.cancelPeripheralConnection(treadmill) }
         }
         treadmill = nil
-        strap = nil
         markTreadmillDisconnected()
-        if strapIsConnected {
-            strapIsConnected = false
-            onEvent?(.strapDisconnected)
+        dropStrap()
+    }
+
+    /// Cancels the strap's connection, or its wait to connect, without reconnecting, and reports it dropped if it was up.
+    ///
+    /// The drop is reported straight away rather than when CoreBluetooth confirms it. By then
+    /// `strap` is nil, so the confirmation is ignored and doesn't reconnect.
+    private func dropStrap() {
+        if let strap {
+            strap.delegate = nil
+            if central?.state == .poweredOn { central?.cancelPeripheralConnection(strap) }
         }
+        strap = nil
+        markStrapDisconnected()
+    }
+
+    /// Reports the strap's drop if it was connected.
+    private func markStrapDisconnected() {
+        guard strapIsConnected else { return }
+        strapIsConnected = false
+        onEvent?(.strapDisconnected)
     }
 
     /// Clears everything tied to the treadmill connection, and reports the drop if it was connected.
@@ -214,10 +252,7 @@ import TreadmillCore
             markTreadmillDisconnected()
             central?.connect(peripheral)
         } else if peripheral.identifier == strap?.identifier {
-            if strapIsConnected {
-                strapIsConnected = false
-                onEvent?(.strapDisconnected)
-            }
+            markStrapDisconnected()
             central?.connect(peripheral)
         }
     }
@@ -253,12 +288,25 @@ import TreadmillCore
                   let pending = pendingReply, pending.opcode == reply.requestOpcode else { return }
             finishPendingReply(id: pending.id, with: .success(reply.result))
         case UUIDs.heartRate:
-            if let bpm = try? StrapParser.heartRate(data) { onEvent?(.heartRate(bpm)) }
+            if let measurement = try? StrapParser.heartRateMeasurement(data) { handleHeartRate(measurement) }
         case UUIDs.cadence:
             if let cadence = try? StrapParser.cadence(data) { onEvent?(.cadence(cadence.cadencePerMinute)) }
         default:
             break
         }
+    }
+
+    /// Passes on the strap's skin contact, if it reports it, and its heart rate unless it says it isn't touching skin.
+    ///
+    /// Logs once per connection whether the strap reports skin contact at all, so the owner can check in Console.
+    private func handleHeartRate(_ measurement: HeartRateMeasurement) {
+        if !hasLoggedSensorContactSupport {
+            hasLoggedSensorContactSupport = true
+            let support = measurement.sensorContact == nil ? "doesn't report" : "reports"
+            Self.log.info("The strap \(support, privacy: .public) skin contact.")
+        }
+        if let isTouching = measurement.sensorContact { onEvent?(.sensorContact(isTouching)) }
+        if measurement.sensorContact != false { onEvent?(.heartRate(measurement.beatsPerMinute)) }
     }
 }
 
@@ -294,7 +342,7 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         if treadmill == nil, name == Self.treadmillName {
             adoptTreadmill(peripheral)
-        } else if strap == nil, services.contains(UUIDs.heartRateService), name.hasPrefix(Self.strapNamePrefix) {
+        } else if strapWanted, strap == nil, services.contains(UUIDs.heartRateService), name.hasPrefix(Self.strapNamePrefix) {
             adoptStrap(peripheral)
         }
         scanIfSomethingMissing()
@@ -307,6 +355,7 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
             peripheral.discoverServices([UUIDs.fitnessMachine])
         } else if peripheral.identifier == strap?.identifier {
             strapIsConnected = true
+            hasLoggedSensorContactSupport = false
             onEvent?(.strapConnected)
             peripheral.discoverServices([UUIDs.heartRateService, UUIDs.cadenceService])
         }

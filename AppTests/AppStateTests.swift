@@ -244,6 +244,91 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.state.heartRate == nil)
 }
 
+@Test @MainActor func strapIsWantedOnlyOnceAWalkStarts() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 0, distance: 0, elapsed: 0)
+    #expect(!h.fake.strapWanted)
+    h.beltReading(speed: 400)
+    h.beltReading(speed: 400, distance: 101, elapsed: 61)
+    #expect(h.fake.strapWantedCalls == [true])
+}
+
+@Test @MainActor func strapStaysWhileTheBeltIsPaused() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    #expect(h.state.beltState == .paused)
+    #expect(h.fake.strapWantedCalls == [true])
+}
+
+@Test @MainActor func strapIsLetGoAsSoonAsTheTreadmillDisconnects() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.treadmillDisconnected)
+    #expect(h.fake.strapWantedCalls == [true, false])
+    h.fake.emit(.treadmillConnected)
+    #expect(h.fake.strapWantedCalls == [true, false, true])
+}
+
+@Test @MainActor func strapIsLetGoWhenTheWalkEnds() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillDisconnected)
+    h.fake.emit(.treadmillConnected)
+    #expect(h.fake.strapWanted)
+    h.beltReading(speed: 0, distance: 0, elapsed: 0)
+    #expect(h.state.beltState == .idle)
+    #expect(!h.fake.strapWanted)
+}
+
+@Test @MainActor func strapIsLetGoAfter30SecondsWithoutSkinContact() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.strapConnected)
+    h.fake.emit(.heartRate(110))
+    h.fake.emit(.sensorContact(false))
+    #expect(h.state.heartRate == nil)
+    h.clock.now = t0 + 29
+    h.state.tick()
+    #expect(h.fake.strapWanted)
+    h.clock.now = t0 + 30
+    h.state.tick()
+    #expect(h.fake.strapWantedCalls == [true, false])
+}
+
+@Test @MainActor func strapComesBackWhenTheBeltStartsAgainAfterBeingTakenOff() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.strapConnected)
+    h.fake.emit(.sensorContact(false))
+    h.clock.now = t0 + 30
+    h.state.tick()
+    h.fake.emit(.strapDisconnected)
+    h.beltReading(speed: 400, distance: 110, elapsed: 70)
+    #expect(!h.fake.strapWanted)
+    h.beltReading(speed: 0, distance: 111, elapsed: 71)
+    h.beltReading(speed: 160, distance: 112, elapsed: 72)
+    #expect(h.fake.strapWantedCalls == [true, false, true])
+}
+
+@Test @MainActor func briefContactLossKeepsTheStrap() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.sensorContact(false))
+    h.clock.now = t0 + 20
+    h.fake.emit(.sensorContact(true))
+    h.clock.now = t0 + 40
+    h.state.tick()
+    #expect(h.fake.strapWantedCalls == [true])
+}
+
 @Test @MainActor func speedButtonsDoNothingWhileTheBeltSlowsAfterAMacPause() async {
     let h = Harness()
     h.fake.emit(.treadmillConnected)
