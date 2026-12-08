@@ -73,7 +73,8 @@ enum BeltState: Equatable, Sendable {
 
     /// The last speed the treadmill accepted from the Mac, and when. Dropped when a newer target is announced.
     @ObservationIgnored private var lastSentTarget: (speed: Int, at: Date)?
-    /// The last target speed the treadmill announced, from the Mac or its own panel buttons.
+    /// The latest known target: the last one the treadmill announced (from its panel buttons)
+    /// or the last one the Mac set, whichever came later.
     @ObservationIgnored private var announcedTarget: Int?
     /// `restartSpeed` after a start or resume, until a newer target is known or the belt reaches it.
     @ObservationIgnored private var restartTarget: Int?
@@ -212,6 +213,9 @@ enum BeltState: Equatable, Sendable {
         guard target != basis else { return }
         if await send(.setSpeed(hundredthsKmh: target)) {
             lastSentTarget = (target, now())
+            // The MC11 doesn't seem to announce targets the Mac sets, so an older announcement
+            // would otherwise outrank this once the 2 s window ends.
+            announcedTarget = target
             restartTarget = nil
         }
     }

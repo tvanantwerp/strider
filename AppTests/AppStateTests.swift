@@ -91,14 +91,14 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 430)])
 }
 
-@Test @MainActor func sentTargetIsForgottenAfterTwoSeconds() async {
+@Test @MainActor func macTargetStaysTheBasisAfterTwoSeconds() async {
     let h = Harness(units: .imperial)
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400)
     await h.state.speedUp()
     h.clock.now = t0 + 2
     await h.state.speedUp()
-    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 420)])
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 430)])
 }
 
 @Test @MainActor func rejectedSpeedIsNotUsedAsTheBasis() async {
@@ -512,4 +512,22 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     await shortcuts.command(for: .startWalk)?()
     #expect(h.fake.sent.last == .startOrResume)
     #expect(h.fake.sent.count == 4)
+}
+
+@Test @MainActor func targetTheMacSetsOutranksAnOlderAnnouncedTarget() async {
+    let h = Harness(units: .imperial)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.targetSpeed(400))
+    await h.state.speedUp()
+    await h.state.speedUp()
+    h.beltReading(speed: 430, distance: 101, elapsed: 61)
+    h.beltReading(speed: 430, distance: 102, elapsed: 62)
+    h.clock.now = t0 + 5
+    await h.state.speedDown()
+    await h.state.speedDown()
+    #expect(h.fake.sent == [
+        .setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 430),
+        .setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 400),
+    ])
 }
