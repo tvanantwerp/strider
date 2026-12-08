@@ -170,10 +170,13 @@ extension BeltState {
     /// so the button also hints at whether the belt is moving.
     var primaryActionColor: Color {
         switch self {
-        case .idle, .paused: .green
+        case .idle, .paused: Self.goGreen
         case .moving: .red
         }
     }
+
+    /// A deeper green than the system one, so the button's white text stays easy to read.
+    static let goGreen = Color(red: 0.14, green: 0.54, blue: 0.24)
 }
 
 /// A capsule button filled with one solid color and white text.

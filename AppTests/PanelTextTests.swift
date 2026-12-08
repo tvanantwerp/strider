@@ -9,7 +9,7 @@ import SwiftUI
 }
 
 @Test func primaryButtonIsRedOnlyWhileTheBeltMoves() {
-    #expect(BeltState.idle.primaryActionColor == .green)
+    #expect(BeltState.idle.primaryActionColor == BeltState.goGreen)
     #expect(BeltState.moving.primaryActionColor == .red)
-    #expect(BeltState.paused.primaryActionColor == .green)
+    #expect(BeltState.paused.primaryActionColor == BeltState.goGreen)
 }
