@@ -1,8 +1,15 @@
 import Testing
+import SwiftUI
 @testable import TreadmillController
 
 @Test func primaryButtonReadsStartPauseOrResume() {
     #expect(BeltState.idle.primaryActionTitle == "Start")
     #expect(BeltState.moving.primaryActionTitle == "Pause")
     #expect(BeltState.paused.primaryActionTitle == "Resume")
+}
+
+@Test func primaryButtonIsRedOnlyWhileTheBeltMoves() {
+    #expect(BeltState.idle.primaryActionColor == .green)
+    #expect(BeltState.moving.primaryActionColor == .red)
+    #expect(BeltState.paused.primaryActionColor == .green)
 }
