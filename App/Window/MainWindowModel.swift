@@ -8,7 +8,7 @@ enum MainTab: Hashable {
 }
 
 /// Which tab the main window shows, and how the app behaves while the window is open.
-/// It starts on Now, and the panel's History & Settings… button always opens it on Now.
+/// It starts on Now, and the panel's Show More… button always opens it on Now.
 @Observable @MainActor final class MainWindowModel {
     var tab = MainTab.now
 

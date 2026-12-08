@@ -123,7 +123,7 @@ struct PanelView: View {
             }
             .buttonStyle(SolidButtonStyle(color: state.beltState.primaryActionColor))
             Spacer()
-            Button("History & Settings…") {
+            Button("Show More…") {
                 mainWindow.show(.now)
             }
         }
