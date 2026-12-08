@@ -112,6 +112,24 @@ private func reading(distance: Int, elapsed: Int, steps: Int = 0) -> TreadmillRe
     #expect(relaunched.allWalks()[0].isActive)
 }
 
+@Test @MainActor func saveNowKeepsReadingsFromJustBeforeQuitting() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    let recorder = makeRecorder(container, clock: clock)
+    var tracker = WalkTracker()
+    feed(reading(distance: 10, elapsed: 5, steps: 10), at: t0, tracker: &tracker, recorder: recorder, clock: clock)
+    // Too soon after the first save, so this reading would stay unsaved without saveNow().
+    feed(reading(distance: 20, elapsed: 7, steps: 20), at: t0 + 2, tracker: &tracker, recorder: recorder, clock: clock)
+    recorder.saveNow()
+
+    let relaunched = makeRecorder(container, clock: clock)
+    let restored = relaunched.restoreTracker()
+    #expect(restored.isActive)
+    #expect(restored.totals == tracker.totals)
+    #expect(relaunched.allWalks().count == 1)
+    #expect(relaunched.allWalks()[0].samples.count == 2)
+}
+
 @Test @MainActor func restoreWithNoActiveWalkGivesFreshTracker() {
     let container = WalkRecorder.makeContainer(inMemory: true)
     let recorder = makeRecorder(container, clock: Clock())
