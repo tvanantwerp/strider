@@ -5,6 +5,7 @@ import TreadmillCore
 struct NowView: View {
     let state: AppState
     let units: UnitSystem
+    let zones: HeartRateZones
 
     var body: some View {
         let totals = state.totals
@@ -39,7 +40,7 @@ struct NowView: View {
                     Text("No walk in progress. The chart starts when the belt does.")
                         .foregroundStyle(.secondary)
                 } else {
-                    WalkChart(points: WalkChartPoint.points(from: state.liveSamples, units: units), units: units)
+                    WalkChart(points: WalkChartPoint.points(from: state.liveSamples, units: units), units: units, zones: zones)
                 }
             }
             .padding(20)

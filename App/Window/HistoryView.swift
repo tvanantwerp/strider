@@ -12,6 +12,7 @@ struct HistoryView: View {
     static let walksQuery = FetchDescriptor<Walk>(sortBy: [SortDescriptor(\Walk.startedAt, order: .reverse)])
 
     let units: UnitSystem
+    let zones: HeartRateZones
 
     @Query(HistoryView.walksQuery) private var walks: [Walk]
     @State private var path: [UUID] = []
@@ -33,7 +34,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationDestination(for: UUID.self) { id in
                 if let walk = walks.first(where: { $0.id == id }) {
-                    WalkDetailView(walk: walk, units: units)
+                    WalkDetailView(walk: walk, units: units, zones: zones)
                 }
             }
         }

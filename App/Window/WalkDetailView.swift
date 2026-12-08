@@ -6,6 +6,7 @@ import TreadmillCore
 struct WalkDetailView: View {
     let walk: Walk
     let units: UnitSystem
+    let zones: HeartRateZones
 
     private let calendar = Calendar.current
 
@@ -62,7 +63,7 @@ struct WalkDetailView: View {
                     }
                 }
                 Divider()
-                WalkChart(points: WalkChartPoint.points(from: walk.samples.map(\.sample), units: units), units: units)
+                WalkChart(points: WalkChartPoint.points(from: walk.samples.map(\.sample), units: units), units: units, zones: zones)
             }
             .padding(20)
         }

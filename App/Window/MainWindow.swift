@@ -21,9 +21,9 @@ struct MainWindow: View {
         } detail: {
             switch model.tab {
             case .now:
-                NowView(state: state, units: settings.units)
+                NowView(state: state, units: settings.units, zones: settings.heartRateZones)
             case .history:
-                HistoryView(units: settings.units)
+                HistoryView(units: settings.units, zones: settings.heartRateZones)
             case .settings:
                 SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
             }
