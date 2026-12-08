@@ -3,7 +3,8 @@ import KeyboardShortcuts
 import SwiftUI
 import TreadmillCore
 
-/// The owner's settings: units, keyboard shortcuts, launch at login, forgetting devices and exporting walks.
+/// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, forgetting devices
+/// and exporting walks.
 ///
 /// Shown both as the main window's Settings tab and in the app's Settings window.
 struct SettingsView: View {
@@ -28,6 +29,18 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(!launchAtLogin.canChange)
+            }
+
+            Section {
+                heartRateField("Age", value: $settings.age, unit: "years")
+                heartRateField("Max heart rate", value: $settings.maxHeartRate, unit: "bpm")
+                heartRateField("Resting heart rate", value: $settings.restingHeartRate, unit: "bpm")
+            } header: {
+                Text("Heart rate zones")
+            } footer: {
+                Text(settings.heartRateZones.settingsSummary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -67,6 +80,21 @@ struct SettingsView: View {
         }
     }
 
+    /// A number box that can be left empty, with its unit after it.
+    private func heartRateField(_ title: String, value: Binding<Int?>, unit: String) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField(title, value: value, format: .number.grouping(.never), prompt: Text("Not set"))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 70)
+                Text(unit)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 38, alignment: .leading)
+            }
+        }
+    }
+
     /// Asks for a folder, then writes the walk files there.
     private func export() {
         let panel = NSOpenPanel()
@@ -83,5 +111,26 @@ struct SettingsView: View {
         } catch {
             exportMessage = "Couldn't export: \(error.localizedDescription)"
         }
+    }
+}
+
+extension HeartRateZones {
+    /// One or two sentences for the Settings footer saying which max heart rate the zones use and why.
+    var settingsSummary: String {
+        let max: String
+        switch source {
+        case .enteredMax:
+            max = "Using your max heart rate of \(maxHeartRate) bpm"
+        case .age:
+            max = "Using a max heart rate of \(maxHeartRate) bpm, estimated from your age"
+        case .assumedAge(let age):
+            max = "Using a max heart rate of \(maxHeartRate) bpm, estimated for a \(age)-year-old"
+        }
+        let resting = restingHeartRate.map { " and your resting heart rate of \($0) bpm" } ?? ""
+        var hint = ""
+        if case .assumedAge = source {
+            hint = " Enter your age or max heart rate for zones that fit you."
+        }
+        return max + resting + "." + hint
     }
 }

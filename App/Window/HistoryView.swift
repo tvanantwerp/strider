@@ -2,14 +2,19 @@ import SwiftData
 import SwiftUI
 import TreadmillCore
 
-/// The History tab: finished walks grouped by day, newest first. Clicking a walk opens its details.
+/// The History tab: walks grouped by day, newest first. Clicking a walk opens its details.
 ///
-/// The walk in progress isn't listed; the Now tab shows it.
+/// The walk in progress is listed too, marked as in progress. The recorder updates that walk in the same
+/// context this view reads, so its card keeps up with the treadmill while the window is open, and when the
+/// walk ends the same entry simply becomes a finished one.
 struct HistoryView: View {
-    let units: UnitSystem
+    /// Every saved walk, newest first, including the one in progress.
+    static let walksQuery = FetchDescriptor<Walk>(sortBy: [SortDescriptor(\Walk.startedAt, order: .reverse)])
 
-    @Query(filter: #Predicate<Walk> { !$0.isActive }, sort: \Walk.startedAt, order: .reverse)
-    private var walks: [Walk]
+    let units: UnitSystem
+    let zones: HeartRateZones
+
+    @Query(HistoryView.walksQuery) private var walks: [Walk]
     @State private var path: [UUID] = []
 
     private let calendar = Calendar.current
@@ -20,7 +25,7 @@ struct HistoryView: View {
                 if walks.isEmpty {
                     ContentUnavailableView(
                         "No walks yet", systemImage: "figure.walk",
-                        description: Text("A walk shows up here once the treadmill is turned off.")
+                        description: Text("A walk shows up here once the belt starts moving.")
                     )
                 } else {
                     list
@@ -29,7 +34,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationDestination(for: UUID.self) { id in
                 if let walk = walks.first(where: { $0.id == id }) {
-                    WalkDetailView(walk: walk, units: units)
+                    WalkDetailView(walk: walk, units: units, zones: zones)
                 }
             }
         }
@@ -60,12 +65,18 @@ struct HistoryView: View {
     }
 
     /// One walk: the distance in large text, the start time, duration, steps and heart rate under it, and Copy.
+    /// The walk in progress also gets an "In progress" badge.
     private func card(_ walk: WalkRow) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(units.formatDistance(meters: walk.distanceMeters)) \(units.distanceLabel)")
-                    .font(.system(size: 19, weight: .semibold))
-                    .monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(units.formatDistance(meters: walk.distanceMeters)) \(units.distanceLabel)")
+                        .font(.system(size: 19, weight: .semibold))
+                        .monospacedDigit()
+                    if walk.isInProgress {
+                        InProgressBadge()
+                    }
+                }
                 Text(WalkFormat.walkSummary(walk, timeZone: calendar.timeZone))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)

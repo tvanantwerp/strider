@@ -19,6 +19,9 @@ import TreadmillCore
         #expect(settings.loginItemSetUp == false)
         #expect(settings.treadmillID == nil)
         #expect(settings.strapID == nil)
+        #expect(settings.age == nil)
+        #expect(settings.maxHeartRate == nil)
+        #expect(settings.restingHeartRate == nil)
     }
 }
 
@@ -32,6 +35,9 @@ import TreadmillCore
         first.loginItemSetUp = true
         first.treadmillID = treadmill
         first.strapID = strap
+        first.age = 35
+        first.maxHeartRate = 190
+        first.restingHeartRate = 58
 
         let second = AppSettings(defaults: defaults)
         #expect(second.units == .metric)
@@ -39,6 +45,9 @@ import TreadmillCore
         #expect(second.loginItemSetUp == true)
         #expect(second.treadmillID == treadmill)
         #expect(second.strapID == strap)
+        #expect(second.age == 35)
+        #expect(second.maxHeartRate == 190)
+        #expect(second.restingHeartRate == 58)
     }
 }
 
@@ -53,5 +62,22 @@ import TreadmillCore
         let second = AppSettings(defaults: defaults)
         #expect(second.treadmillID == nil)
         #expect(second.strapID == nil)
+    }
+}
+
+@Test @MainActor func clearingHeartRateDetailsPersists() {
+    withThrowawayDefaults { defaults in
+        let first = AppSettings(defaults: defaults)
+        first.age = 35
+        first.maxHeartRate = 190
+        first.restingHeartRate = 58
+        first.age = nil
+        first.maxHeartRate = nil
+        first.restingHeartRate = nil
+
+        let second = AppSettings(defaults: defaults)
+        #expect(second.age == nil)
+        #expect(second.maxHeartRate == nil)
+        #expect(second.restingHeartRate == nil)
     }
 }

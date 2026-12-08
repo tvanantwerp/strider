@@ -10,6 +10,9 @@ import TreadmillCore
         static let loginItemSetUp = "loginItemSetUp"
         static let treadmillID = "treadmillID"
         static let strapID = "strapID"
+        static let age = "age"
+        static let maxHeartRate = "maxHeartRate"
+        static let restingHeartRate = "restingHeartRate"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -40,6 +43,26 @@ import TreadmillCore
         didSet { defaults.set(strapID?.uuidString, forKey: Key.strapID) }
     }
 
+    /// The owner's age in years, used to estimate their max heart rate. Not set unless the owner enters it.
+    var age: Int? {
+        didSet { defaults.set(age, forKey: Key.age) }
+    }
+
+    /// The owner's own max heart rate in bpm, used instead of the estimate from their age.
+    var maxHeartRate: Int? {
+        didSet { defaults.set(maxHeartRate, forKey: Key.maxHeartRate) }
+    }
+
+    /// The owner's resting heart rate in bpm. When set, zones are measured from it up to the max.
+    var restingHeartRate: Int? {
+        didSet { defaults.set(restingHeartRate, forKey: Key.restingHeartRate) }
+    }
+
+    /// The heart-rate zones shaded behind the heart-rate chart, worked out from the three numbers above.
+    var heartRateZones: HeartRateZones {
+        HeartRateZones(age: age, maxHeartRate: maxHeartRate, restingHeartRate: restingHeartRate)
+    }
+
     /// Loads the saved settings. Tests pass their own throwaway `UserDefaults` suite.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -48,5 +71,8 @@ import TreadmillCore
         loginItemSetUp = defaults.bool(forKey: Key.loginItemSetUp)
         treadmillID = defaults.string(forKey: Key.treadmillID).flatMap(UUID.init(uuidString:))
         strapID = defaults.string(forKey: Key.strapID).flatMap(UUID.init(uuidString:))
+        age = defaults.object(forKey: Key.age) as? Int
+        maxHeartRate = defaults.object(forKey: Key.maxHeartRate) as? Int
+        restingHeartRate = defaults.object(forKey: Key.restingHeartRate) as? Int
     }
 }

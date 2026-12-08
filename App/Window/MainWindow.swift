@@ -3,7 +3,7 @@ import TreadmillCore
 
 /// The full window: a sidebar of Now, History and Settings, and the chosen screen beside it.
 ///
-/// The sidebar follows `MainWindowModel.tab`, so the panel's History & Settings… button lands on History.
+/// The sidebar follows `MainWindowModel.tab`, so the panel's Show More… button lands on Now.
 struct MainWindow: View {
     let state: AppState
     let settings: AppSettings
@@ -21,13 +21,15 @@ struct MainWindow: View {
         } detail: {
             switch model.tab {
             case .now:
-                NowView(state: state, units: settings.units)
+                NowView(state: state, units: settings.units, zones: settings.heartRateZones)
             case .history:
-                HistoryView(units: settings.units)
+                HistoryView(units: settings.units, zones: settings.heartRateZones)
             case .settings:
                 SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
             }
         }
         .frame(minWidth: 600, minHeight: 420)
+        .onAppear { model.windowDidOpen() }
+        .onDisappear { model.windowDidClose() }
     }
 }

@@ -6,6 +6,7 @@ import TreadmillCore
 struct WalkDetailView: View {
     let walk: Walk
     let units: UnitSystem
+    let zones: HeartRateZones
 
     private let calendar = Calendar.current
 
@@ -14,9 +15,14 @@ struct WalkDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(WalkFormat.walkStart(row.startedAt, now: .now, calendar: calendar))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(WalkFormat.walkStart(row.startedAt, now: .now, calendar: calendar))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        if row.isInProgress {
+                            InProgressBadge()
+                        }
+                    }
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(units.formatDistance(meters: row.distanceMeters))
                             .font(.system(size: 34, weight: .semibold))
@@ -57,7 +63,7 @@ struct WalkDetailView: View {
                     }
                 }
                 Divider()
-                WalkChart(points: WalkChartPoint.points(from: walk.samples.map(\.sample), units: units), units: units)
+                WalkChart(points: WalkChartPoint.points(from: walk.samples.map(\.sample), units: units), units: units, zones: zones)
             }
             .padding(20)
         }
