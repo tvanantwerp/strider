@@ -160,6 +160,28 @@ import TreadmillCore
     }
 }
 
+// MARK: Heart rate zones
+
+@Test @MainActor func heartRateZonesFollowTheSettings() {
+    withSettings { settings in
+        #expect(settings.heartRateZones == HeartRateZones(age: nil, maxHeartRate: nil, restingHeartRate: nil))
+        settings.age = 30
+        #expect(settings.heartRateZones.maxHeartRate == 187)
+        settings.maxHeartRate = 195
+        settings.restingHeartRate = 55
+        #expect(settings.heartRateZones == HeartRateZones(age: 30, maxHeartRate: 195, restingHeartRate: 55))
+    }
+}
+
+@Test func heartRateZonesDescribeWhereTheMaxCameFrom() {
+    #expect(HeartRateZones(age: nil, maxHeartRate: nil, restingHeartRate: nil).settingsSummary
+        == "Using a max heart rate of 180 bpm, estimated for a 40-year-old. Enter your age or max heart rate for zones that fit you.")
+    #expect(HeartRateZones(age: 30, maxHeartRate: nil, restingHeartRate: nil).settingsSummary
+        == "Using a max heart rate of 187 bpm, estimated from your age.")
+    #expect(HeartRateZones(age: nil, maxHeartRate: 190, restingHeartRate: 60).settingsSummary
+        == "Using your max heart rate of 190 bpm and your resting heart rate of 60 bpm.")
+}
+
 // MARK: Export
 
 private let t0 = Date(timeIntervalSince1970: 1_000_000)

@@ -7,6 +7,7 @@ import TreadmillCore
 /// The walk in progress isn't listed; the Now tab shows it.
 struct HistoryView: View {
     let units: UnitSystem
+    let zones: HeartRateZones
 
     @Query(filter: #Predicate<Walk> { !$0.isActive }, sort: \Walk.startedAt, order: .reverse)
     private var walks: [Walk]
@@ -29,7 +30,7 @@ struct HistoryView: View {
             .navigationTitle("History")
             .navigationDestination(for: UUID.self) { id in
                 if let walk = walks.first(where: { $0.id == id }) {
-                    WalkDetailView(walk: walk, units: units)
+                    WalkDetailView(walk: walk, units: units, zones: zones)
                 }
             }
         }
