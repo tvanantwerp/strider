@@ -122,8 +122,7 @@ struct PanelView: View {
             Button(state.beltState.primaryActionTitle) {
                 Task { await state.primaryAction() }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .buttonStyle(SolidButtonStyle(color: state.beltState.primaryActionColor))
             Spacer()
             Button("History & Settings…") {
                 mainWindow.tab = .history
@@ -172,5 +171,34 @@ extension BeltState {
         case .moving: "Pause"
         case .paused: "Resume"
         }
+    }
+
+    /// The panel's main button color: red for Pause, green for Start and Resume,
+    /// so the button also hints at whether the belt is moving.
+    var primaryActionColor: Color {
+        switch self {
+        case .idle, .paused: Self.goGreen
+        case .moving: .red
+        }
+    }
+
+    /// A deeper green than the system one, so the button's white text stays easy to read.
+    static let goGreen = Color(red: 0.14, green: 0.54, blue: 0.24)
+}
+
+/// A capsule button filled with one solid color and white text.
+///
+/// The built-in prominent style washed red out to a pale pink in the panel, so this draws the color itself.
+private struct SolidButtonStyle: ButtonStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.medium)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(color.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
+            .contentShape(Capsule())
     }
 }
