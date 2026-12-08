@@ -21,10 +21,17 @@ import TreadmillCore
     #expect(MainWindowModel().tab == .history)
 }
 
-/// The app has no menu bar of its own, but its hidden app menu still handles ⌘Q while the main window is in front.
+/// The app menu handles ⌘Q, both from the panel and while the main window is in front.
 @Test @MainActor func appMenuQuitsWithCommandQ() {
     let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
     let quit = items.first { $0.action == #selector(NSApplication.terminate(_:)) }
     #expect(quit?.keyEquivalent == "q")
     #expect(quit?.keyEquivalentModifierMask == .command)
+}
+
+@Test @MainActor func rightClickMenuOffersEachViewThenQuit() {
+    let menu = StatusItemMenu(mainWindow: MainWindowModel()).makeMenu()
+    #expect(menu.items.map(\.title) == ["Now", "History", "Settings…", "", "Quit Treadmill Controller"])
+    #expect(menu.items.prefix(3).map { $0.representedObject as? MainTab } == [.now, .history, .settings])
+    #expect(menu.items.last?.action == #selector(NSApplication.terminate(_:)))
 }

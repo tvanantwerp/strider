@@ -8,9 +8,10 @@ import SwiftUI
 struct TreadmillControllerApp: App {
     @State private var settings: AppSettings
     @State private var state: AppState
-    @State private var mainWindow = MainWindowModel()
+    @State private var mainWindow: MainWindowModel
     private let launchAtLogin: LaunchAtLogin
     private let container: ModelContainer
+    private let statusItemMenu: StatusItemMenu
 
     /// Builds the app state and starts the link to the treadmill and strap.
     ///
@@ -20,6 +21,11 @@ struct TreadmillControllerApp: App {
     /// Neither kind of run touches the owner's login items, and tests don't take over the keyboard shortcuts.
     init() {
         let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        // macOS adds Start Dictation and Emoji & Symbols to every app's Edit menu unless told not to.
+        UserDefaults.standard.register(defaults: [
+            "NSDisabledDictationMenuItem": true,
+            "NSDisabledCharacterPaletteMenuItem": true,
+        ])
         let settings = AppSettings()
         let link: DeviceLink
         if isHostingTests {
@@ -44,12 +50,17 @@ struct TreadmillControllerApp: App {
         let loginItem: LoginItemService? = isHostingTests || SimulatedLink.isRequested ? nil : MainAppLoginItem()
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
+        let mainWindow = MainWindowModel()
+        let statusItemMenu = StatusItemMenu(mainWindow: mainWindow)
         if !isHostingTests {
             state.connectShortcuts()
+            statusItemMenu.install()
         }
 
         self.container = container
         self.launchAtLogin = launchAtLogin
+        self.statusItemMenu = statusItemMenu
+        _mainWindow = State(initialValue: mainWindow)
         _settings = State(initialValue: settings)
         _state = State(initialValue: state)
     }
@@ -58,7 +69,7 @@ struct TreadmillControllerApp: App {
         MenuBarExtra {
             PanelView(state: state, settings: settings, mainWindow: mainWindow)
         } label: {
-            MenuBarLabel(state: state, settings: settings)
+            MenuBarLabel(state: state, settings: settings, mainWindow: mainWindow)
         }
         .menuBarExtraStyle(.window)
 
@@ -67,10 +78,16 @@ struct TreadmillControllerApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
         .modelContainer(container)
-
-        Settings {
-            SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
-                .frame(width: 460, height: 500)
+        .commands {
+            // The app menu's Settings… opens the main window's Settings tab, so settings live in one place.
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { mainWindow.show(.settings) }
+                    .keyboardShortcut(",")
+            }
+            // Nothing in the app needs an Edit menu: there's nothing to undo, and the text boxes are tiny.
+            CommandGroup(replacing: .undoRedo) {}
+            CommandGroup(replacing: .pasteboard) {}
+            CommandGroup(replacing: .textEditing) {}
         }
     }
 }
