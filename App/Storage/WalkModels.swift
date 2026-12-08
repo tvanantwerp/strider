@@ -54,7 +54,7 @@ final class Walk {
             id: id, startedAt: startedAt, movingSeconds: movingSeconds, distanceMeters: distanceMeters,
             shownSteps: shownSteps, treadmillSteps: treadmillSteps, strapSteps: strapSteps,
             stepsDisagreed: stepsDisagreed, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
-            kilocalories: kilocalories
+            kilocalories: kilocalories, isInProgress: isActive
         )
     }
 }

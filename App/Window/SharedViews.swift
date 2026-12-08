@@ -59,3 +59,15 @@ struct CopyButton: View {
         .help("Copy \(text) to the clipboard")
     }
 }
+
+/// A small green "In progress" label for the walk that hasn't ended yet.
+struct InProgressBadge: View {
+    var body: some View {
+        Text("In progress")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.green)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(.green.opacity(0.15)))
+    }
+}
