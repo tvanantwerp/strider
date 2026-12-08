@@ -21,3 +21,7 @@ private func row(_ iso: String, meters: Int) -> WalkRow {
     #expect(sections[0].walks == [c, b])
     #expect(sections[1].totalDistanceMeters == 1000)
 }
+
+@Test func rowsAreFinishedWalksUnlessMarkedInProgress() {
+    #expect(!row("2026-12-04T08:00:00Z", meters: 1000).isInProgress)
+}
