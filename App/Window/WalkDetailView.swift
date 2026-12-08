@@ -15,9 +15,14 @@ struct WalkDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(WalkFormat.walkStart(row.startedAt, now: .now, calendar: calendar))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(WalkFormat.walkStart(row.startedAt, now: .now, calendar: calendar))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        if row.isInProgress {
+                            InProgressBadge()
+                        }
+                    }
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(units.formatDistance(meters: row.distanceMeters))
                             .font(.system(size: 34, weight: .semibold))

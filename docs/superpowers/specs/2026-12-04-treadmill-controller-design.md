@@ -88,10 +88,10 @@ The approved mockup is `.superpowers/brainstorm/49349-1796398957/content/final-l
 **Menu bar panel**, opened by clicking the menu bar item:
 - **Top:** the current speed in large text, with − and + buttons.
 - **Middle:** a 2×2 grid of time, distance, steps and heart rate.
-- **A divider, then two buttons:** a red **Pause** on the left, and **History & Settings…** on the right. The left button reads **Resume** while paused, and **Start** before the walk begins. See "What counts as one walk" below.
+- **A divider, then two buttons:** a red **Pause** on the left (green **Start** or **Resume** when the belt is stopped), and **Show More…** on the right. The left button reads **Resume** while paused, and **Start** before the walk begins. See "What counts as one walk" below.
 - **Footer:** small grey connection status, with a dot for each of "Treadmill" and "HRM-Pro+".
 
-**Full window**, opened from **History & Settings…** and landing on the History tab. It has a sidebar with three tabs:
+**Full window**, opened from **Show More…** and landing on the Now tab. It has a sidebar with three tabs:
 - **Now:** the live numbers plus a live chart of speed and heart rate for the current walk.
 - **History:** walks grouped by day, newest first. Each day heading shows that day's total distance. Each walk is a card with the distance in large text, then start time, duration, steps and average heart rate in small text. A **Copy** button copies the distance. Clicking a walk opens its full details.
 - **Settings.**

@@ -13,10 +13,12 @@ public struct WalkRow: Equatable, Sendable {
     public var averageHeartRate: Int?
     public var maxHeartRate: Int?
     public var kilocalories: Int
+    /// Whether this is the walk happening now, whose numbers are still changing.
+    public var isInProgress: Bool
 
     public init(id: UUID, startedAt: Date, movingSeconds: Int, distanceMeters: Int, shownSteps: Int,
                 treadmillSteps: Int, strapSteps: Int?, stepsDisagreed: Bool, averageHeartRate: Int?,
-                maxHeartRate: Int?, kilocalories: Int) {
+                maxHeartRate: Int?, kilocalories: Int, isInProgress: Bool = false) {
         self.id = id
         self.startedAt = startedAt
         self.movingSeconds = movingSeconds
@@ -28,6 +30,7 @@ public struct WalkRow: Equatable, Sendable {
         self.averageHeartRate = averageHeartRate
         self.maxHeartRate = maxHeartRate
         self.kilocalories = kilocalories
+        self.isInProgress = isInProgress
     }
 }
 
