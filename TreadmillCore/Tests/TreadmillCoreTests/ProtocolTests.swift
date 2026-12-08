@@ -17,6 +17,17 @@ import Testing
     #expect(try StrapParser.heartRate(Data(hex: "005c")) == 92)
     #expect(try StrapParser.heartRate(Data(hex: "015c00")) == 92)
 }
+@Test func decodesHeartRateSensorContact() throws {
+    // Flags bit 2 says the strap reports skin contact; bit 1 says whether it has it.
+    #expect(try StrapParser.heartRateMeasurement(Data(hex: "005c")) == HeartRateMeasurement(beatsPerMinute: 92, sensorContact: nil))
+    #expect(try StrapParser.heartRateMeasurement(Data(hex: "025c")) == HeartRateMeasurement(beatsPerMinute: 92, sensorContact: nil))
+    #expect(try StrapParser.heartRateMeasurement(Data(hex: "065c")) == HeartRateMeasurement(beatsPerMinute: 92, sensorContact: true))
+    #expect(try StrapParser.heartRateMeasurement(Data(hex: "0400")) == HeartRateMeasurement(beatsPerMinute: 0, sensorContact: false))
+    #expect(try StrapParser.heartRateMeasurement(Data(hex: "075c00")) == HeartRateMeasurement(beatsPerMinute: 92, sensorContact: true))
+}
+@Test func shortHeartRatePacketThrows() {
+    #expect(throws: ProtocolError.self) { try StrapParser.heartRateMeasurement(Data(hex: "01")) }
+}
 @Test func decodesCadence() throws {
     let c = try StrapParser.cadence(Data(hex: "00210132"))
     #expect(c.cadencePerMinute == 50 && !c.isRunning)
