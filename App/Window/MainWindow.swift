@@ -29,5 +29,7 @@ struct MainWindow: View {
             }
         }
         .frame(minWidth: 600, minHeight: 420)
+        .onAppear { model.windowDidOpen() }
+        .onDisappear { model.windowDidClose() }
     }
 }

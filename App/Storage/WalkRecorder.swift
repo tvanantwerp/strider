@@ -88,6 +88,13 @@ final class WalkRecorder {
         saveIfDue(force: mustSave)
     }
 
+    /// Writes anything not yet saved straight away, without waiting for the usual gap between saves.
+    ///
+    /// The app calls this as it quits, so the last few seconds of a walk in progress aren't lost.
+    func saveNow() {
+        saveIfDue(force: true)
+    }
+
     /// Every saved walk, newest first.
     func allWalks() -> [Walk] {
         let newestFirst = SortDescriptor(\Walk.startedAt, order: .reverse)
