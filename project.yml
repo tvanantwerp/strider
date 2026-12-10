@@ -1,6 +1,6 @@
-name: TreadmillController
+name: Strider
 options:
-  bundleIdPrefix: local
+  bundleIdPrefix: com.tomvanantwerp
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
@@ -15,7 +15,7 @@ packages:
     url: https://github.com/sindresorhus/KeyboardShortcuts
     from: 3.1.0
 targets:
-  TreadmillController:
+  Strider:
     type: application
     platform: macOS
     deploymentTarget: "26.0"
@@ -26,40 +26,43 @@ targets:
       - package: KeyboardShortcuts
     settings:
       base:
-        PRODUCT_NAME: TreadmillController
-        PRODUCT_BUNDLE_IDENTIFIER: local.treadmill-controller
+        PRODUCT_NAME: Strider
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomvanantwerp.strider
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
         ENABLE_APP_SANDBOX: NO
-  TreadmillControllerTests:
+  StriderTests:
     type: bundle.unit-test
     platform: macOS
     deploymentTarget: "26.0"
     sources:
       - AppTests
     dependencies:
-      - target: TreadmillController
+      - target: Strider
       - package: TreadmillCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: local.treadmill-controller.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.tomvanantwerp.strider.tests
         GENERATE_INFOPLIST_FILE: YES
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
 schemes:
-  TreadmillController:
+  Strider:
     build:
       targets:
-        TreadmillController: all
-        TreadmillControllerTests: [test]
+        Strider: all
+        StriderTests: [test]
     run:
       config: Debug
     test:
       config: Debug
       gatherCoverageData: false
       targets:
-        - TreadmillControllerTests
+        - StriderTests

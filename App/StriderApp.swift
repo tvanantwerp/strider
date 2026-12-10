@@ -5,7 +5,7 @@ import SwiftUI
 /// The menu bar app: the walking figure and live numbers in the menu bar, the panel under it,
 /// and the main window for history and settings.
 @main
-struct TreadmillControllerApp: App {
+struct StriderApp: App {
     @State private var settings: AppSettings
     @State private var state: AppState
     @State private var mainWindow: MainWindowModel
@@ -18,9 +18,13 @@ struct TreadmillControllerApp: App {
     /// Unit tests run inside this app, so while they do it uses a simulated link that never ticks
     /// and an in-memory store: tests must never ask for Bluetooth or touch the owner's walks.
     /// `-simulate YES` also keeps its pretend walks in memory, out of the owner's history.
-    /// Neither kind of run touches the owner's login items, and tests don't take over the keyboard shortcuts.
+    /// Neither kind of run touches the owner's login items or copies anything from the app's old name,
+    /// and tests don't take over the keyboard shortcuts.
     init() {
         let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if !isHostingTests && !SimulatedLink.isRequested {
+            OldNameMigration.runAtLaunch()
+        }
         // macOS adds Start Dictation and Emoji & Symbols to every app's Edit menu unless told not to.
         UserDefaults.standard.register(defaults: [
             "NSDisabledDictationMenuItem": true,
@@ -76,7 +80,7 @@ struct TreadmillControllerApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Treadmill", id: "main") {
+        Window("Strider", id: "main") {
             MainWindow(state: state, settings: settings, launchAtLogin: launchAtLogin, model: mainWindow)
         }
         .defaultLaunchBehavior(.suppressed)

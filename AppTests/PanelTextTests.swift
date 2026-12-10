@@ -1,6 +1,6 @@
 import Testing
 import SwiftUI
-@testable import TreadmillController
+@testable import Strider
 
 @Test func primaryButtonReadsStartPauseOrResume() {
     #expect(BeltState.idle.primaryActionTitle == "Start")

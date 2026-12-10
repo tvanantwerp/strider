@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 private let t0 = Date(timeIntervalSince1970: 1_000_000)
 

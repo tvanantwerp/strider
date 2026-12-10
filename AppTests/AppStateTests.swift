@@ -4,7 +4,7 @@ import KeyboardShortcuts
 import SwiftData
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 @Test @MainActor func fakeLinkRecordsCommands() async throws {
     let fake = FakeLink()

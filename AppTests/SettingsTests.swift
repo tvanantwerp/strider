@@ -3,7 +3,7 @@ import KeyboardShortcuts
 import SwiftData
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 // MARK: Shortcuts
 

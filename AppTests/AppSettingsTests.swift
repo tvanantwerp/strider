@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 /// A fresh, empty defaults suite that is deleted when the test ends.
 @MainActor private func withThrowawayDefaults(_ body: (UserDefaults) throws -> Void) rethrows {

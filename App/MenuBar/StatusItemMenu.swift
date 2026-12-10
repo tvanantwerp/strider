@@ -38,7 +38,7 @@ import AppKit
         menu.addItem(item("History", tab: .history))
         menu.addItem(item("Settings…", tab: .settings))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Treadmill Controller",
+        menu.addItem(NSMenuItem(title: "Quit Strider",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         return menu
     }

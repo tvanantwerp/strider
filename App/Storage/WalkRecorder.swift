@@ -11,7 +11,7 @@ final class WalkRecorder {
     /// The least time between saves, apart from when a walk starts or ends.
     static let saveInterval: TimeInterval = 10
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "storage")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "storage")
 
     private let context: ModelContext
     private let now: () -> Date
@@ -24,6 +24,12 @@ final class WalkRecorder {
         self.now = now
     }
 
+    /// The folder that holds the walk database.
+    static let storeFolder = URL.applicationSupportDirectory.appending(path: "Strider", directoryHint: .isDirectory)
+
+    /// Where the walk database was kept before the app was renamed Strider.
+    static let oldStoreFolder = URL.applicationSupportDirectory.appending(path: "TreadmillController", directoryHint: .isDirectory)
+
     /// Makes the walk database, in memory for tests or at the usual place on disk.
     static func makeContainer(inMemory: Bool) -> ModelContainer {
         let schema = Schema([Walk.self, WalkSampleRecord.self])
@@ -31,9 +37,8 @@ final class WalkRecorder {
             if inMemory {
                 return try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             }
-            let folder = URL.applicationSupportDirectory.appending(path: "TreadmillController", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            return try ModelContainer(for: schema, configurations: ModelConfiguration(url: folder.appending(path: "Walks.store")))
+            try FileManager.default.createDirectory(at: storeFolder, withIntermediateDirectories: true)
+            return try ModelContainer(for: schema, configurations: ModelConfiguration(url: storeFolder.appending(path: "Walks.store")))
         } catch {
             fatalError("Could not open the walk database: \(error)")
         }

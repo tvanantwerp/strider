@@ -27,7 +27,7 @@ struct MainAppLoginItem: LoginItemService {
 
 /// Keeps the app's login item in step with the "Launch at login" setting.
 @MainActor final class LaunchAtLogin {
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "login")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "login")
 
     private let settings: AppSettings
     private let service: LoginItemService?
