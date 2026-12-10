@@ -1,6 +1,7 @@
 import AppKit
 import SwiftData
 import SwiftUI
+import TreadmillCore
 
 /// The menu bar app: the walking figure and live numbers in the menu bar, the panel under it,
 /// and the main window for history and settings.
@@ -35,12 +36,19 @@ struct StriderApp: App {
         if isHostingTests {
             link = SimulatedLink(tickInterval: nil)
         } else if SimulatedLink.isRequested {
+            // A simulated run starts with the first pretend devices chosen. These settings aren't saved.
+            for kind in DeviceKind.allCases {
+                let first = SimulatedLink.pretendDevices(kind)[0]
+                settings[device: kind] = SavedDevice(id: first.id, name: first.name)
+            }
             link = SimulatedLink(
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
-                strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds
+                strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
+                treadmillID: settings.treadmill?.id,
+                heartRateMonitorID: settings.heartRateMonitor?.id
             )
         } else {
-            link = BluetoothLink(settings: settings)
+            link = BluetoothLink(treadmillID: settings.treadmill?.id, heartRateMonitorID: settings.heartRateMonitor?.id)
         }
         let container = WalkRecorder.makeContainer(inMemory: isHostingTests || SimulatedLink.isRequested)
         // The recorder writes through the same context the window reads, so History updates as soon as a walk

@@ -145,9 +145,10 @@ enum BeltState: Equatable, Sendable {
         register(.startWalk) { [weak self] in await self?.startWalk() }
     }
 
-    /// Forgets the remembered treadmill and strap, disconnects, and looks for them again.
-    func forgetDevices() {
-        link.forgetDevices()
+    /// Forgets the chosen device of `kind`: clears it from settings and tells the link to drop it and stop reconnecting.
+    func forget(_ kind: DeviceKind) {
+        settings[device: kind] = nil
+        link.forgetDevice(kind)
     }
 
     /// Every saved walk, for exporting.
@@ -330,6 +331,8 @@ enum BeltState: Equatable, Sendable {
             }
         case .bluetooth(let availability):
             bluetooth = availability
+        case .deviceSeen:
+            break
         }
     }
 

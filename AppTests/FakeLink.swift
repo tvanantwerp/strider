@@ -1,3 +1,4 @@
+import Foundation
 import TreadmillCore
 @testable import Strider
 
@@ -28,11 +29,35 @@ import TreadmillCore
         strapWantedCalls.append(wanted)
     }
 
-    /// How many times `forgetDevices` was called.
-    var forgetCount = 0
+    /// A device passed to `useDevice`.
+    struct UsedDevice: Equatable {
+        let kind: DeviceKind
+        let id: UUID
+    }
 
-    func forgetDevices() {
-        forgetCount += 1
+    /// Every kind passed to `startFinding`, in order.
+    private(set) var findingKinds: [DeviceKind] = []
+    /// How many times `stopFinding` was called.
+    private(set) var stopFindingCount = 0
+    /// Every device passed to `useDevice`, in order.
+    private(set) var used: [UsedDevice] = []
+    /// Every kind passed to `forgetDevice`, in order.
+    private(set) var forgotten: [DeviceKind] = []
+
+    func startFinding(_ kind: DeviceKind) {
+        findingKinds.append(kind)
+    }
+
+    func stopFinding() {
+        stopFindingCount += 1
+    }
+
+    func useDevice(_ kind: DeviceKind, id: UUID) {
+        used.append(UsedDevice(kind: kind, id: id))
+    }
+
+    func forgetDevice(_ kind: DeviceKind) {
+        forgotten.append(kind)
     }
 
     /// Delivers `event` as if it came from the devices.

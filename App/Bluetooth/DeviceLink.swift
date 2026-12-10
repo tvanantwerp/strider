@@ -21,6 +21,9 @@ enum LinkEvent: Equatable, Sendable {
     case deviceNamed(DeviceKind, id: UUID, name: String)
     /// Whether Bluetooth can be used. Sent every time the Mac's Bluetooth state changes.
     case bluetooth(BluetoothAvailability)
+    /// A nearby device of `kind` was seen while finding. `rssi` is its signal strength.
+    /// Sent again and again while finding, so the signal keeps updating.
+    case deviceSeen(DeviceKind, id: UUID, name: String?, rssi: Int)
 }
 
 /// Whether this Mac's Bluetooth can be used right now.
@@ -63,20 +66,30 @@ extension ControlCommand {
 
 /// A connection to the treadmill and strap: the real Bluetooth one, a simulated one, or a fake in tests.
 ///
+/// The link connects only to the devices it was told to use. Finding nearby devices never connects to any of them.
 /// The treadmill connection is kept up all the time. The strap is connected only while it is wanted.
 ///
 /// Commands only go out through `send(_:)`, and only the owner's button presses and shortcuts call it.
 @MainActor protocol DeviceLink: AnyObject {
     /// Called on the main actor for every event.
     var onEvent: ((LinkEvent) -> Void)? { get set }
-    /// Starts finding and connecting to the treadmill, and to the strap if it is wanted. Never sends a command.
+    /// Starts connecting to the chosen treadmill, and to the chosen strap if it is wanted. Never sends a command.
     func start()
-    /// Connects to the strap when true. When false, disconnects from it and stops reconnecting.
+    /// Connects to the chosen strap when true. When false, disconnects from it and stops reconnecting.
     ///
     /// The strap starts unwanted, so the link connects to it only once this is called with true.
     func setStrapWanted(_ wanted: Bool)
     /// Sends one owner-requested command and waits for the treadmill to accept it.
     func send(_ command: ControlCommand) async throws(LinkError)
-    /// Forgets the remembered devices, disconnects, and looks for them again.
-    func forgetDevices()
+    /// Reports every nearby device of `kind` as `.deviceSeen`, again and again, until `stopFinding()`.
+    /// A second call switches to the new kind. Never connects to anything and never sends a command.
+    func startFinding(_ kind: DeviceKind)
+    /// Stops reporting nearby devices. Never sends a command.
+    func stopFinding()
+    /// Drops any current device of `kind` and makes `id` the one to connect to. Never sends a command.
+    ///
+    /// The treadmill connects straight away. The heart rate monitor connects only while it is wanted.
+    func useDevice(_ kind: DeviceKind, id: UUID)
+    /// Drops the device of `kind` and stops reconnecting to it. Never sends a command.
+    func forgetDevice(_ kind: DeviceKind)
 }

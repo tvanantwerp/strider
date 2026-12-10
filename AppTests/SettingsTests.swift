@@ -267,13 +267,17 @@ private func withTemporaryFolder(_ body: (URL) throws -> Void) throws {
 
 // MARK: Forget devices
 
-@Test @MainActor func forgetDevicesGoesToTheLink() {
-    let suite = "SettingsTests-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
+@Test @MainActor func forgettingADeviceClearsItAndTellsTheLink() {
     let fake = FakeLink()
+    let settings = AppSettings(defaults: UserDefaults(suiteName: "SettingsTests-\(UUID().uuidString)")!, savesChanges: false)
+    let monitor = SavedDevice(id: UUID(), name: "HRMPro+:123456")
+    settings.treadmill = SavedDevice(id: UUID(), name: "KS-AP-MC11")
+    settings.heartRateMonitor = monitor
     let container = WalkRecorder.makeContainer(inMemory: true)
-    let state = AppState(link: fake, recorder: WalkRecorder(context: container.mainContext), settings: AppSettings(defaults: defaults))
-    state.forgetDevices()
-    #expect(fake.forgetCount == 1)
+    let state = AppState(link: fake, recorder: WalkRecorder(context: container.mainContext), settings: settings)
+    state.forget(.treadmill)
+    #expect(settings.treadmill == nil)
+    #expect(settings.heartRateMonitor == monitor)
+    #expect(fake.forgotten == [.treadmill])
+    #expect(fake.sent == [])
 }

@@ -74,7 +74,10 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .onAppear { launchAtLogin.refresh() }
         .confirmationDialog("Forget the treadmill and strap?", isPresented: $confirmingForget) {
-            Button("Forget devices", role: .destructive) { state.forgetDevices() }
+            Button("Forget devices", role: .destructive) {
+                state.forget(.treadmill)
+                state.forget(.heartRateMonitor)
+            }
         } message: {
             Text("The app disconnects from both and looks for them again.")
         }
