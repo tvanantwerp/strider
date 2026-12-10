@@ -12,6 +12,9 @@ struct PanelView: View {
     let mainWindow: MainWindowModel
 
 
+    /// The footer's name for the heart rate device.
+    static let heartRateLabel = "Heart rate"
+
     private var units: UnitSystem { settings.units }
 
     var body: some View {
@@ -22,6 +25,13 @@ struct PanelView: View {
             Divider()
                 .padding(.vertical, 10)
             buttons
+            if let notice = state.connectionNotice {
+                Label(notice, systemImage: "info.circle")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
             if let message = state.message {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5))
@@ -133,7 +143,7 @@ struct PanelView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             connection("Treadmill", connected: state.treadmillConnected)
-            connection("HRM-Pro+", connected: state.strapConnected)
+            connection(Self.heartRateLabel, connected: state.strapConnected)
         }
         .font(.system(size: 11.5))
         .foregroundStyle(.secondary)

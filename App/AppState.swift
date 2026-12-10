@@ -40,8 +40,16 @@ enum BeltState: Equatable, Sendable {
     private(set) var strapConnected = false
     /// Samples from the walk in progress that arrived since the app started.
     private(set) var liveSamples: [WalkSample] = []
-    /// Something to tell the owner, such as a command that didn't work. Cleared when they try another command.
+    /// Something to tell the owner about an owner command that didn't work. Cleared when they try another command.
     private(set) var message: String?
+    /// Whether Bluetooth can be used on this Mac.
+    private(set) var bluetooth: BluetoothAvailability = .starting
+
+    /// Why the treadmill isn't connected, or nil when it is. Bluetooth problems come first.
+    var connectionNotice: String? {
+        DeviceText.connectionNotice(
+            bluetooth: bluetooth, treadmillChosen: settings.treadmill != nil, treadmillConnected: treadmillConnected)
+    }
 
     /// Totals for the walk in progress, or nil when there is none.
     var totals: WalkTotals? { tracker.totals }
@@ -320,8 +328,8 @@ enum BeltState: Equatable, Sendable {
             if let saved = settings[device: kind], saved.id == id, saved.name == nil {
                 settings[device: kind] = SavedDevice(id: id, name: name)
             }
-        case .bluetoothUnavailable(let reason):
-            message = reason
+        case .bluetooth(let availability):
+            bluetooth = availability
         }
     }
 

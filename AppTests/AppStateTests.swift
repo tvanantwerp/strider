@@ -574,3 +574,29 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.settings.treadmill == nil)
     #expect(h.fake.sent == [])
 }
+
+@Test @MainActor func bluetoothNoticeClearsWhenBluetoothComesBack() {
+    let h = Harness(treadmill: SavedDevice(id: UUID(), name: "KS-AP-MC11"))
+    h.fake.emit(.bluetooth(.off))
+    #expect(h.state.connectionNotice == "Bluetooth is off. Turn it on to connect to the treadmill.")
+    h.fake.emit(.bluetooth(.on))
+    #expect(h.state.connectionNotice == "Treadmill not connected. Make sure it's switched on and nearby.")
+    h.fake.emit(.treadmillConnected)
+    #expect(h.state.connectionNotice == nil)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func noTreadmillChosenSaysToChooseOne() {
+    let h = Harness()
+    h.fake.emit(.bluetooth(.on))
+    #expect(h.state.connectionNotice == "No treadmill chosen. Choose one in Settings.")
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func bluetoothStateNeverBecomesACommandMessage() {
+    let h = Harness(treadmill: SavedDevice(id: UUID(), name: nil))
+    h.fake.emit(.bluetooth(.off))
+    #expect(h.state.message == nil)
+    #expect(h.state.bluetooth == .off)
+    #expect(h.fake.sent == [])
+}

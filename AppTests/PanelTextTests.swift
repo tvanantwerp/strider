@@ -13,3 +13,7 @@ import SwiftUI
     #expect(BeltState.moving.primaryActionColor == .red)
     #expect(BeltState.paused.primaryActionColor == BeltState.goGreen)
 }
+
+@Test func footerNamesTheHeartRateDeviceByWhatItDoes() {
+    #expect(PanelView.heartRateLabel == "Heart rate")
+}

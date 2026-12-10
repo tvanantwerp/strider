@@ -255,13 +255,6 @@ import TreadmillCore
         }
     }
 
-    /// Bluetooth went off or away, which ends every connection. When it comes back,
-    /// the remembered IDs in `settings` are used to find the devices again.
-    private func handleBluetoothLost(reason: String?) {
-        dropBothDevices()
-        if let reason { onEvent?(.bluetoothUnavailable(reason)) }
-    }
-
     /// Reports the device's name, if it has one, so the app can remember it.
     private func sendName(of peripheral: CBPeripheral, as kind: DeviceKind) {
         guard let name = peripheral.name, !name.isEmpty else { return }
@@ -322,17 +315,20 @@ import TreadmillCore
 
 extension BluetoothLink: @MainActor CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        switch central.state {
-        case .poweredOn:
+        let availability: BluetoothAvailability = switch central.state {
+        case .poweredOn: .on
+        case .poweredOff: .off
+        case .unauthorized: .notAllowed
+        case .unsupported: .unsupported
+        default: .starting
+        }
+        onEvent?(.bluetooth(availability))
+        if availability == .on {
             connectRememberedDevices()
-        case .poweredOff:
-            handleBluetoothLost(reason: "Bluetooth is off. Turn it on to connect to the treadmill.")
-        case .unauthorized:
-            handleBluetoothLost(reason: "Strider isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth.")
-        case .unsupported:
-            handleBluetoothLost(reason: "This Mac doesn't support Bluetooth Low Energy.")
-        default:
-            handleBluetoothLost(reason: nil)
+        } else {
+            // Bluetooth going away ends every connection. When it comes back,
+            // the remembered IDs in `settings` are used to find the devices again.
+            dropBothDevices()
         }
     }
 

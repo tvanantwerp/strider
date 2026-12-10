@@ -19,8 +19,22 @@ enum LinkEvent: Equatable, Sendable {
     case cadence(Int)
     /// A device that just connected told us its name. Sent only when it has one.
     case deviceNamed(DeviceKind, id: UUID, name: String)
-    /// Bluetooth can't be used. The text explains why, in words for the owner.
-    case bluetoothUnavailable(String)
+    /// Whether Bluetooth can be used. Sent every time the Mac's Bluetooth state changes.
+    case bluetooth(BluetoothAvailability)
+}
+
+/// Whether this Mac's Bluetooth can be used right now.
+enum BluetoothAvailability: Equatable, Sendable {
+    /// The Mac hasn't said yet, or Bluetooth is resetting.
+    case starting
+    /// Bluetooth is on and Strider may use it.
+    case on
+    /// Bluetooth is switched off.
+    case off
+    /// The owner hasn't allowed Strider to use Bluetooth.
+    case notAllowed
+    /// This Mac can't do Bluetooth Low Energy.
+    case unsupported
 }
 
 /// Why a command to the treadmill didn't go through.
