@@ -600,3 +600,113 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.state.bluetooth == .off)
     #expect(h.fake.sent == [])
 }
+
+// MARK: Choosing devices
+
+@Test @MainActor func findingStartsAnEmptyListAndTellsTheLink() {
+    let h = Harness()
+    h.state.startFinding(.treadmill)
+    #expect(h.state.finding == .treadmill)
+    #expect(h.state.foundDevices.devices.isEmpty)
+    #expect(h.fake.findingKinds == [.treadmill])
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func sightingsFillTheList() {
+    let h = Harness(); let a = UUID(), b = UUID()
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: b, name: nil, rssi: -80))
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "KS-AP-MC11", rssi: -50))
+    #expect(h.state.foundDevices.devices.map(\.id) == [a, b])
+}
+
+@Test @MainActor func sightingsOfTheOtherKindAreIgnored() {
+    let h = Harness()
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: UUID(), name: "HRMPro+:123456", rssi: -50))
+    #expect(h.state.foundDevices.devices.isEmpty)
+}
+
+@Test @MainActor func sightingsWhenNotFindingAreIgnored() {
+    let h = Harness()
+    h.fake.emit(.deviceSeen(.treadmill, id: UUID(), name: "KS-AP-MC11", rssi: -50))
+    #expect(h.state.foundDevices.devices.isEmpty)
+    h.state.startFinding(.treadmill)
+    h.state.stopFinding()
+    h.fake.emit(.deviceSeen(.treadmill, id: UUID(), name: "KS-AP-MC11", rssi: -50))
+    #expect(h.state.foundDevices.devices.isEmpty)
+}
+
+@Test @MainActor func findingAgainStartsAFreshList() {
+    let h = Harness()
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: UUID(), name: "KS-AP-MC11", rssi: -50))
+    h.state.stopFinding()
+    h.state.startFinding(.heartRateMonitor)
+    #expect(h.state.foundDevices.devices.isEmpty)
+    #expect(h.fake.findingKinds == [.treadmill, .heartRateMonitor])
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func seeingDevicesNeverChoosesOne() {
+    let h = Harness()
+    h.state.startFinding(.treadmill)
+    for _ in 0..<5 { h.fake.emit(.deviceSeen(.treadmill, id: UUID(), name: "KS-AP-MC11", rssi: -40)) }
+    #expect(h.settings.treadmill == nil)
+    #expect(h.fake.used.isEmpty)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingSavesTheDeviceAndUsesIt() {
+    let h = Harness(); let a = UUID()
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "KS-AP-MC11", rssi: -50))
+    h.state.choose(h.state.foundDevices.devices[0])
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "KS-AP-MC11"))
+    #expect(h.fake.used == [FakeLink.UsedDevice(kind: .treadmill, id: a)])
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingAnUnnamedMonitorSavesNoNameAndLeavesTheTreadmillAlone() {
+    let treadmill = SavedDevice(id: UUID(), name: "KS-AP-MC11")
+    let h = Harness(treadmill: treadmill); let m = UUID()
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: m, name: nil, rssi: -60))
+    h.state.choose(h.state.foundDevices.devices[0])
+    #expect(h.settings.heartRateMonitor == SavedDevice(id: m, name: nil))
+    #expect(h.settings.treadmill == treadmill)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingWhenNotFindingDoesNothing() {
+    let h = Harness()
+    h.state.choose(FoundDevice(id: UUID(), name: "KS-AP-MC11", signal: .strong))
+    #expect(h.settings.treadmill == nil)
+    #expect(h.fake.used.isEmpty)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingTheDeviceAlreadyChosenEndsFindingWithoutUsingItAgain() {
+    let a = UUID()
+    let saved = SavedDevice(id: a, name: "KS-AP-MC11")
+    let h = Harness(treadmill: saved)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "KS-AP-MC11", rssi: -50))
+    h.state.choose(h.state.foundDevices.devices[0])
+    #expect(h.settings.treadmill == saved)
+    #expect(h.fake.used.isEmpty)
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func stoppingTwiceTellsTheLinkOnce() {
+    let h = Harness()
+    h.state.startFinding(.treadmill)
+    h.state.stopFinding()
+    h.state.stopFinding()
+    #expect(h.fake.stopFindingCount == 1)
+    #expect(h.fake.sent == [])
+}
