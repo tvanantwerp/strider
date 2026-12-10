@@ -1,0 +1,39 @@
+# Pushing a version tag, like v1.2, runs the tests, builds Strider.dmg, and publishes a GitHub release with it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number counts every commit, so it needs the whole history.
+          fetch-depth: 0
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Run the tests
+        run: |
+          swift test --package-path TreadmillCore
+          xcodegen generate
+          xcodebuild test -scheme Strider -derivedDataPath build/DerivedData
+
+      - name: Build the DMG
+        run: scripts/make-dmg.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/Strider.dmg \
+            --title "Strider ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release-notes.md \
+            --generate-notes

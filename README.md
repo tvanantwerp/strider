@@ -25,12 +25,24 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 ## What you need
 
 - A Mac running **macOS 26** or later
-- **Xcode 26** or later
-- **XcodeGen**, which builds the Xcode project from `project.yml`: `brew install xcodegen`
 - A **KingSmith WalkingPad MC11**. Other treadmills that use the standard Bluetooth fitness machine service might work, but haven't been tried.
 - Optional: a **Garmin HRM-Pro+** chest strap. Other straps might work, but the app looks for one whose name starts with `HRMPro`.
 
 ## Install
+
+1. Download [Strider.dmg](https://github.com/tvanantwerp/strider/releases/latest/download/Strider.dmg) from the [latest release](https://github.com/tvanantwerp/strider/releases/latest) and open it.
+2. Drag **Strider** onto the **Applications** folder.
+3. Open Strider from Applications. macOS says it can't check the app for malicious software, because Strider isn't signed with a paid Apple developer certificate. Click **Done**.
+4. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the message about Strider. Confirm with your password or Touch ID.
+5. When macOS asks to let Strider use Bluetooth, say yes, or it can't reach the treadmill. If you said no, turn it on in **System Settings → Privacy & Security → Bluetooth**.
+
+Strider has no Dock icon. Look for it in the menu bar.
+
+To update, quit Strider, then repeat steps 1 to 4. macOS may ask about Bluetooth again.
+
+## Build it yourself
+
+You need **Xcode 26** or later, and **XcodeGen**, which builds the Xcode project from `project.yml`: `brew install xcodegen`.
 
 1. Get the code and go into its folder:
 
@@ -57,11 +69,7 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
    cp -R build/Release/Build/Products/Release/Strider.app /Applications/
    ```
 
-5. Open **Strider** from Applications. It has no Dock icon; look for it in the menu bar.
-
-The first time it runs, macOS asks to let the app use Bluetooth. Say yes, or it can't reach the treadmill. If you said no, turn it on in **System Settings → Privacy & Security → Bluetooth**.
-
-The app isn't signed with a developer certificate. That's fine for an app you built yourself on your own Mac.
+5. Open **Strider** from Applications. An app you built yourself opens without the **Open Anyway** step.
 
 To update later, pull the latest code and repeat steps 2 to 4. Quit the app before copying the new one over.
 
@@ -87,9 +95,7 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 ## Where your walks are kept
 
-Walks are saved in `~/Library/Application Support/Strider/`.
-
-Strider used to be called Treadmill Controller. Quit the old app before you open Strider for the first time. Strider then copies your walks and settings from it, and leaves the old copies where they were. After that, you can delete `TreadmillController` from Applications. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
+Walks are saved in `~/Library/Application Support/Strider/`. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
 
 ## Trying it without a treadmill
 
@@ -122,6 +128,19 @@ xcodebuild test -scheme Strider -derivedDataPath build/DerivedData
 ```
 
 The app's tests use a fake Bluetooth link and an in-memory database. They never touch Bluetooth or your saved walks.
+
+## Making a release
+
+Tag the commit with a version number and push the tag:
+
+```sh
+git tag v1.2
+git push origin v1.2
+```
+
+GitHub then runs the tests, builds `Strider.dmg` for both Apple Silicon and Intel Macs, and publishes a release with it. The release text comes from `.github/release-notes.md`, followed by a list of the pull requests merged since the last release.
+
+To make the DMG on your own Mac instead, run `scripts/make-dmg.sh 1.2`. It's saved as `build/Strider.dmg`.
 
 ## Other files
 
