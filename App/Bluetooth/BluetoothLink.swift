@@ -390,8 +390,10 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
             connectRememberedDevices()
         } else {
             // Bluetooth going away ends every connection. When it comes back,
-            // the chosen IDs are used to find the devices again.
+            // the chosen IDs are used to find the devices again. Devices seen before the drop
+            // can't be connected to any more, so they are forgotten too.
             dropBothDevices()
+            seenPeripherals = [:]
         }
     }
 
