@@ -216,7 +216,8 @@ import TreadmillCore
 
     /// Scans while finding, or while a chosen device is still missing, and stops otherwise.
     ///
-    /// Scans with no service filter, because the treadmill may not advertise its service; matching is by name.
+    /// Scans with no service filter, because the treadmill may not advertise its service, so finding also matches
+    /// it by name. Chosen devices are recognised by ID.
     /// While finding, every advertisement is reported, not just the first from each device, so signal strength
     /// keeps updating.
     private func updateScan() {

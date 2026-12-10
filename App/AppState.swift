@@ -174,10 +174,12 @@ enum BeltState: Equatable, Sendable {
     /// Chooses a device from the list for the kind being looked for, then stops looking.
     ///
     /// Does nothing if not looking. Choosing the device that is already chosen leaves it connected as it is.
+    /// A device already chosen as the other kind is refused, because one device can't be both.
     /// The link is told before looking stops, because it still holds the seen device until then.
     func choose(_ device: FoundDevice) {
         guard let kind = finding else { return }
-        if settings[device: kind]?.id != device.id {
+        let otherKind: DeviceKind = kind == .treadmill ? .heartRateMonitor : .treadmill
+        if settings[device: kind]?.id != device.id, settings[device: otherKind]?.id != device.id {
             settings[device: kind] = SavedDevice(id: device.id, name: device.name)
             link.useDevice(kind, id: device.id)
         }

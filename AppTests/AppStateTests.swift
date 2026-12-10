@@ -677,6 +677,31 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     h.state.choose(h.state.foundDevices.devices[0])
     #expect(h.settings.heartRateMonitor == SavedDevice(id: m, name: nil))
     #expect(h.settings.treadmill == treadmill)
+    #expect(h.fake.used == [FakeLink.UsedDevice(kind: .heartRateMonitor, id: m)])
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingTheSavedTreadmillAsTheHeartRateMonitorDoesNothing() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "KS-AP-MC11"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "KS-AP-MC11", rssi: -50))
+    h.state.choose(h.state.foundDevices.devices[0])
+    #expect(h.settings.heartRateMonitor == nil)
+    #expect(h.fake.used.isEmpty)
+    #expect(h.state.finding == nil)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func choosingTheSavedMonitorAsTheTreadmillDoesNothing() {
+    let a = UUID()
+    let h = Harness(heartRateMonitor: SavedDevice(id: a, name: "HRMPro+:123456"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "HRMPro+:123456", rssi: -50))
+    h.state.choose(h.state.foundDevices.devices[0])
+    #expect(h.settings.treadmill == nil)
+    #expect(h.fake.used.isEmpty)
+    #expect(h.state.finding == nil)
     #expect(h.fake.sent == [])
 }
 
