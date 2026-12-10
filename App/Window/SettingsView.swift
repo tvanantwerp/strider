@@ -3,7 +3,7 @@ import KeyboardShortcuts
 import SwiftUI
 import TreadmillCore
 
-/// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, forgetting devices
+/// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, choosing devices
 /// and exporting walks.
 ///
 /// Shown both as the main window's Settings tab and in the app's Settings window.
@@ -12,11 +12,20 @@ struct SettingsView: View {
     @Bindable var settings: AppSettings
     let launchAtLogin: LaunchAtLogin
 
-    @State private var confirmingForget = false
+    @State private var findingKind: DeviceKind?
+    @State private var forgettingKind: DeviceKind?
     @State private var exportMessage: String?
 
     var body: some View {
         Form {
+            Section {
+                ForEach(DeviceKind.allCases) { kind in
+                    deviceRow(kind)
+                }
+            } header: {
+                Text(DeviceText.devicesHeading)
+            }
+
             Section {
                 Picker("Units", selection: $settings.units) {
                     Text("Miles").tag(UnitSystem.imperial)
@@ -58,12 +67,6 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent {
-                    Button("Forget devices") { confirmingForget = true }
-                } label: {
-                    Text("Treadmill and strap")
-                    Text("Disconnects and looks for them again.")
-                }
-                LabeledContent {
                     Button("Export CSV…", action: export)
                 } label: {
                     Text("Walk history")
@@ -73,13 +76,32 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { launchAtLogin.refresh() }
-        .confirmationDialog("Forget the treadmill and strap?", isPresented: $confirmingForget) {
-            Button("Forget devices", role: .destructive) {
-                state.forget(.treadmill)
-                state.forget(.heartRateMonitor)
+        .sheet(item: $findingKind) { kind in
+            FindDevicesView(state: state, kind: kind)
+        }
+        .confirmationDialog(
+            forgettingKind.map(DeviceText.forgetQuestion) ?? "",
+            isPresented: Binding(get: { forgettingKind != nil }, set: { if !$0 { forgettingKind = nil } }),
+            presenting: forgettingKind
+        ) { kind in
+            Button(DeviceText.forgetButton, role: .destructive) { state.forget(kind) }
+        } message: { _ in
+            Text(DeviceText.forgetExplanation)
+        }
+    }
+
+    /// One row for choosing, or forgetting, the treadmill or the heart rate monitor.
+    private func deviceRow(_ kind: DeviceKind) -> some View {
+        let connected = kind == .treadmill ? state.treadmillConnected : state.strapConnected
+        return LabeledContent {
+            HStack {
+                Button(DeviceText.findButton) { findingKind = kind }
+                Button(DeviceText.forgetButton) { forgettingKind = kind }
+                    .disabled(settings[device: kind] == nil)
             }
-        } message: {
-            Text("The app disconnects from both and looks for them again.")
+        } label: {
+            Text(kind.title)
+            Text(DeviceText.rowDetail(kind: kind, saved: settings[device: kind], connected: connected))
         }
     }
 
