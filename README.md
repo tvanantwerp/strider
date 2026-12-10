@@ -1,0 +1,128 @@
+# Treadmill Controller
+
+A small Mac menu bar app that controls a KingSmith WalkingPad MC11 treadmill over Bluetooth and keeps a record of every walk. You don't need KingSmith's phone app.
+
+It's built for walking at a standing desk while you work. You can change the speed from the keyboard in any app, watch your numbers live, and go back later to see exactly how far you walked. That last part is handy when a watch gets the distance wrong and you want to fix it by hand.
+
+## What it does
+
+- **Menu bar readout.** While you walk, the menu bar shows a walking figure with your speed and distance, like `🚶 2.5 mph · 4.89 mi`.
+- **Quick panel.** Click the menu bar item to see your speed with − and + buttons, plus time, distance, steps and heart rate. There's a button to pause, resume or start the belt.
+- **Keyboard shortcuts that work in any app:**
+  - Speed up: `⌃⌥↑`
+  - Speed down: `⌃⌥↓`
+  - Pause or resume: `⌃⌥.`
+  - Start a new walk has no shortcut by default, so a stray key press can't start the belt while nobody is on it. You can set one in Settings.
+- **Heart rate strap.** If a Garmin HRM-Pro+ chest strap is in range, the app reads your heart rate and steps from it too. Your Garmin watch stays connected to the strap at the same time.
+- **Walk history.** Every walk is saved on your Mac. The History tab groups walks by day and shows each walk's distance, time, steps and heart rate. A Copy button copies the distance, ready to paste into Garmin Connect. Click a walk to see its full details and a chart of speed and heart rate.
+- **Export.** Settings can save all your walks as CSV files, so your data is never stuck in the app.
+- **Miles or kilometres.** Miles and mph by default, with a setting to switch.
+
+The app never starts the belt or changes its speed on its own: not when it opens, not when it reconnects, and not after a crash. Only you do that.
+
+Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
+
+## What you need
+
+- A Mac running **macOS 26** or later
+- **Xcode 26** or later
+- **XcodeGen**, which builds the Xcode project from `project.yml`: `brew install xcodegen`
+- A **KingSmith WalkingPad MC11**. Other treadmills that use the standard Bluetooth fitness machine service might work, but haven't been tried.
+- Optional: a **Garmin HRM-Pro+** chest strap. Other straps might work, but the app looks for one whose name starts with `HRMPro`.
+
+## Install
+
+1. Get the code and go into its folder:
+
+   ```sh
+   git clone https://github.com/tvanantwerp/treadmill-controller.git
+   cd treadmill-controller
+   ```
+
+2. Make the Xcode project:
+
+   ```sh
+   xcodegen generate
+   ```
+
+3. Build the app:
+
+   ```sh
+   xcodebuild -scheme TreadmillController -configuration Release -derivedDataPath build/Release build
+   ```
+
+4. Copy it into Applications:
+
+   ```sh
+   cp -R build/Release/Build/Products/Release/TreadmillController.app /Applications/
+   ```
+
+5. Open **Treadmill Controller** from Applications. It has no Dock icon; look for it in the menu bar.
+
+The first time it runs, macOS asks to let the app use Bluetooth. Say yes, or it can't reach the treadmill. If you said no, turn it on in **System Settings → Privacy & Security → Bluetooth**.
+
+The app isn't signed with a developer certificate. That's fine for an app you built yourself on your own Mac.
+
+To update later, pull the latest code and repeat steps 2 to 4. Quit the app before copying the new one over.
+
+## Using it
+
+**Connecting.** Switch on the treadmill (and put on the strap, if you use one). The app finds them on its own: the treadmill by its Bluetooth name, `KS-AP-MC11`, and the strap by a name starting with `HRMPro`. It remembers both and reconnects to them from then on. If you change devices, use **Forget devices** in Settings.
+
+The treadmill only accepts one Bluetooth connection at a time, so close KingSmith's phone app if it's open.
+
+**Walking.** Press Start in the panel, or use the buttons on the treadmill. Speed changes made on the treadmill show up in the app right away. Each press of − or + (or the speed shortcuts) changes the speed by 0.1 mph, or 0.1 km/h in metric.
+
+After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's doing, not the app's.
+
+**What counts as one walk.** A walk ends when you switch the treadmill off. Pausing is just a break, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
+
+**Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark.
+
+**The main window.** Choose **Show More…** in the panel to open it. It has three tabs:
+
+- **Now:** your live numbers and a chart of speed and heart rate for the walk in progress
+- **History:** your past walks
+- **Settings:** units, heart rate zones, keyboard shortcuts, launch at login, forgetting devices, and CSV export
+
+## Where your walks are kept
+
+Walks are saved in `~/Library/Application Support/TreadmillController/`. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
+
+## Trying it without a treadmill
+
+The app can run with a pretend treadmill and strap. That's useful for trying it out or for working on the screens. Build a Debug copy and start it with `-simulate YES`:
+
+```sh
+xcodebuild -scheme TreadmillController -configuration Debug -derivedDataPath build/DerivedData build
+build/DerivedData/Build/Products/Debug/TreadmillController.app/Contents/MacOS/TreadmillController -simulate YES
+```
+
+Pretend walks are only kept in memory, so they never mix with your real history. A simulated run also leaves the launch at login setting alone.
+
+Two more options make the pretend devices switch off after a number of seconds, to try out what happens when a walk ends or the strap drops out:
+
+- `-simulateOffAfter 60` switches the pretend treadmill off after 60 seconds
+- `-simulateStrapOffAfter 30` switches the pretend strap off after 30 seconds
+
+## Running the tests
+
+The code is in two parts:
+
+- `TreadmillCore`: a Swift package with the logic that doesn't need a screen or Bluetooth, such as reading the treadmill's data, tracking walks and counting steps
+- `App`: the Mac app itself
+
+Test each part on its own:
+
+```sh
+swift test --package-path TreadmillCore
+xcodebuild test -scheme TreadmillController -derivedDataPath build/DerivedData
+```
+
+The app's tests use a fake Bluetooth link and an in-memory database. They never touch Bluetooth or your saved walks.
+
+## Other files
+
+- `docs/hardware-notes.md`: what was learned by testing the real treadmill over Bluetooth
+- `docs/follow-ups.md`: work to look into later
+- `tools/hardware-checks/check.py`: the Python script used for those hardware tests. Run it with [uv](https://docs.astral.sh/uv/), for example `uv run --with bleak python -I tools/hardware-checks/check.py watch 30`.
