@@ -316,6 +316,10 @@ enum BeltState: Equatable, Sendable {
         case .cadence(let perMinute):
             tracker.ingestCadence(perMinute, at: time)
             record([])
+        case .deviceNamed(let kind, let id, let name):
+            if let saved = settings[device: kind], saved.id == id, saved.name == nil {
+                settings[device: kind] = SavedDevice(id: id, name: name)
+            }
         case .bluetoothUnavailable(let reason):
             message = reason
         }

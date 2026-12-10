@@ -32,16 +32,22 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
     let fake = FakeLink()
     let clock = Clock()
     let container: ModelContainer
+    let settings: AppSettings
     let state: AppState
 
     /// - Parameter container: The walk store. Pass one that already holds an active walk to test a restore.
-    init(units: UnitSystem = .imperial, container: ModelContainer = WalkRecorder.makeContainer(inMemory: true)) {
+    init(
+        units: UnitSystem = .imperial,
+        container: ModelContainer = WalkRecorder.makeContainer(inMemory: true),
+        treadmill: SavedDevice? = nil,
+        heartRateMonitor: SavedDevice? = nil
+    ) {
         self.container = container
-        let suite = "AppStateTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        let settings = AppSettings(defaults: defaults)
+        let settings = AppSettings(defaults: UserDefaults(suiteName: "AppStateTests-\(UUID().uuidString)")!, savesChanges: false)
         settings.units = units
-        defaults.removePersistentDomain(forName: suite)
+        settings.treadmill = treadmill
+        settings.heartRateMonitor = heartRateMonitor
+        self.settings = settings
         let recorder = WalkRecorder(context: ModelContext(container), now: clock.read)
         state = AppState(link: fake, recorder: recorder, settings: settings, now: clock.read)
     }
@@ -530,4 +536,41 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
         .setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 430),
         .setSpeed(hundredthsKmh: 420), .setSpeed(hundredthsKmh: 400),
     ])
+}
+
+@Test @MainActor func firstConnectionFillsInAMissingName() {
+    let id = UUID()
+    let h = Harness(treadmill: SavedDevice(id: id, name: nil))
+    h.fake.emit(.deviceNamed(.treadmill, id: id, name: "KS-AP-MC11"))
+    #expect(h.settings.treadmill == SavedDevice(id: id, name: "KS-AP-MC11"))
+}
+
+@Test @MainActor func firstConnectionFillsInAMissingMonitorName() {
+    let id = UUID()
+    let h = Harness(heartRateMonitor: SavedDevice(id: id, name: nil))
+    h.fake.emit(.deviceNamed(.heartRateMonitor, id: id, name: "HRMPro+:123456"))
+    #expect(h.settings.heartRateMonitor?.name == "HRMPro+:123456")
+}
+
+@Test @MainActor func aNameNeverReplacesASavedOne() {
+    let id = UUID()
+    let h = Harness(treadmill: SavedDevice(id: id, name: "Office Treadmill"))
+    h.fake.emit(.deviceNamed(.treadmill, id: id, name: "KS-AP-MC11"))
+    #expect(h.settings.treadmill?.name == "Office Treadmill")
+}
+
+@Test @MainActor func aNameFromAnotherDeviceIsIgnored() {
+    let id = UUID()
+    let h = Harness(treadmill: SavedDevice(id: id, name: nil))
+    h.fake.emit(.deviceNamed(.treadmill, id: UUID(), name: "KS-AP-MC11"))
+    h.fake.emit(.deviceNamed(.heartRateMonitor, id: id, name: "KS-AP-MC11"))
+    #expect(h.settings.treadmill == SavedDevice(id: id, name: nil))
+    #expect(h.settings.heartRateMonitor == nil)
+}
+
+@Test @MainActor func aNameNeverChoosesADevice() {
+    let h = Harness()
+    h.fake.emit(.deviceNamed(.treadmill, id: UUID(), name: "KS-AP-MC11"))
+    #expect(h.settings.treadmill == nil)
+    #expect(h.fake.sent == [])
 }

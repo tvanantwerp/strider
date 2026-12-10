@@ -105,8 +105,8 @@ import TreadmillCore
     }
 
     func forgetDevices() {
-        settings.treadmillID = nil
-        settings.strapID = nil
+        settings.treadmill = nil
+        settings.heartRateMonitor = nil
         dropBothDevices()
         session = ControlSession()
         scanIfSomethingMissing()
@@ -168,11 +168,11 @@ import TreadmillCore
     /// The strap is left alone unless it is wanted.
     private func connectRememberedDevices() {
         guard let central else { return }
-        if treadmill == nil, let id = settings.treadmillID,
+        if treadmill == nil, let id = settings.treadmill?.id,
            let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
             adoptTreadmill(peripheral)
         }
-        if strapWanted, strap == nil, let id = settings.strapID,
+        if strapWanted, strap == nil, let id = settings.heartRateMonitor?.id,
            let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
             adoptStrap(peripheral)
         }
@@ -191,14 +191,12 @@ import TreadmillCore
 
     private func adoptTreadmill(_ peripheral: CBPeripheral) {
         treadmill = peripheral
-        settings.treadmillID = peripheral.identifier
         peripheral.delegate = self
         central?.connect(peripheral)
     }
 
     private func adoptStrap(_ peripheral: CBPeripheral) {
         strap = peripheral
-        settings.strapID = peripheral.identifier
         peripheral.delegate = self
         central?.connect(peripheral)
     }
@@ -262,6 +260,12 @@ import TreadmillCore
     private func handleBluetoothLost(reason: String?) {
         dropBothDevices()
         if let reason { onEvent?(.bluetoothUnavailable(reason)) }
+    }
+
+    /// Reports the device's name, if it has one, so the app can remember it.
+    private func sendName(of peripheral: CBPeripheral, as kind: DeviceKind) {
+        guard let name = peripheral.name, !name.isEmpty else { return }
+        onEvent?(.deviceNamed(kind, id: peripheral.identifier, name: name))
     }
 
     /// Connects again to the remembered device with `id`, if it is still ours and still disconnected.
@@ -341,8 +345,10 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? ""
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         if treadmill == nil, name == Self.treadmillName {
+            settings.treadmill = SavedDevice(id: peripheral.identifier, name: name)
             adoptTreadmill(peripheral)
         } else if strapWanted, strap == nil, services.contains(UUIDs.heartRateService), name.hasPrefix(Self.strapNamePrefix) {
+            settings.heartRateMonitor = SavedDevice(id: peripheral.identifier, name: name)
             adoptStrap(peripheral)
         }
         scanIfSomethingMissing()
@@ -352,11 +358,13 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
         if peripheral.identifier == treadmill?.identifier {
             treadmillIsConnected = true
             onEvent?(.treadmillConnected)
+            sendName(of: peripheral, as: .treadmill)
             peripheral.discoverServices([UUIDs.fitnessMachine])
         } else if peripheral.identifier == strap?.identifier {
             strapIsConnected = true
             hasLoggedSensorContactSupport = false
             onEvent?(.strapConnected)
+            sendName(of: peripheral, as: .heartRateMonitor)
             peripheral.discoverServices([UUIDs.heartRateService, UUIDs.cadenceService])
         }
     }

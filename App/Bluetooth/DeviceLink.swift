@@ -1,3 +1,4 @@
+import Foundation
 import TreadmillCore
 
 /// Something that happened on the treadmill or strap connection.
@@ -16,6 +17,8 @@ enum LinkEvent: Equatable, Sendable {
     case sensorContact(Bool)
     /// Strap cadence for one foot, in steps per minute.
     case cadence(Int)
+    /// A device that just connected told us its name. Sent only when it has one.
+    case deviceNamed(DeviceKind, id: UUID, name: String)
     /// Bluetooth can't be used. The text explains why, in words for the owner.
     case bluetoothUnavailable(String)
 }
