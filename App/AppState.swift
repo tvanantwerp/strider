@@ -30,7 +30,7 @@ enum BeltState: Equatable, Sendable {
     static let restartSpeed = 160
     static let startFailedMessage = "Couldn't start the belt from the Mac. Use the treadmill's own buttons."
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "commands")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "commands")
 
     /// The most recent treadmill reading.
     private(set) var latest: TreadmillReading?

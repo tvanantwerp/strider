@@ -1,6 +1,6 @@
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 @Test func speedCheckAllowsTreadmillSpeedsAndOtherCommands() throws {
     for command: ControlCommand in [.setSpeed(hundredthsKmh: 100), .setSpeed(hundredthsKmh: 1200),

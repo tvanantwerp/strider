@@ -1,5 +1,5 @@
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 /// A link for tests: records every command sent and lets a test push events in.
 @MainActor final class FakeLink: DeviceLink {

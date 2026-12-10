@@ -23,7 +23,7 @@ import TreadmillCore
     private static let strapNamePrefix = "HRMPro"
     private static let replyTimeout: Duration = .seconds(3)
     private static let connectRetryDelay: Duration = .seconds(2)
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "TreadmillController", category: "strap")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "strap")
 
     /// A control-point write that is waiting for the treadmill's indication.
     private struct PendingReply {
@@ -324,7 +324,7 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
         case .poweredOff:
             handleBluetoothLost(reason: "Bluetooth is off. Turn it on to connect to the treadmill.")
         case .unauthorized:
-            handleBluetoothLost(reason: "Treadmill Controller isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth.")
+            handleBluetoothLost(reason: "Strider isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth.")
         case .unsupported:
             handleBluetoothLost(reason: "This Mac doesn't support Bluetooth Low Energy.")
         default:

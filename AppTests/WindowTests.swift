@@ -2,10 +2,10 @@ import AppKit
 import Foundation
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 @Test @MainActor func copyPutsJustTheDistanceOnTheClipboard() {
-    let pasteboard = NSPasteboard(name: NSPasteboard.Name("TreadmillControllerTests.copy"))
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("StriderTests.copy"))
     defer { pasteboard.releaseGlobally() }
     Clipboard.copy(WalkFormat.copyText(distanceMeters: 130, units: .imperial), to: pasteboard)
     #expect(pasteboard.string(forType: .string) == "0.08")
@@ -38,7 +38,7 @@ import TreadmillCore
 
 @Test @MainActor func rightClickMenuOffersEachViewThenQuit() {
     let menu = StatusItemMenu(mainWindow: MainWindowModel()).makeMenu()
-    #expect(menu.items.map(\.title) == ["Now", "History", "Settings…", "", "Quit Treadmill Controller"])
+    #expect(menu.items.map(\.title) == ["Now", "History", "Settings…", "", "Quit Strider"])
     #expect(menu.items.prefix(3).map { $0.representedObject as? MainTab } == [.now, .history, .settings])
     #expect(menu.items.last?.action == #selector(NSApplication.terminate(_:)))
 }

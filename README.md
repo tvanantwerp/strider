@@ -1,4 +1,4 @@
-# Treadmill Controller
+# Strider
 
 A small Mac menu bar app that controls a KingSmith WalkingPad MC11 treadmill over Bluetooth and keeps a record of every walk. You don't need KingSmith's phone app.
 
@@ -35,8 +35,8 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 1. Get the code and go into its folder:
 
    ```sh
-   git clone https://github.com/tvanantwerp/treadmill-controller.git
-   cd treadmill-controller
+   git clone https://github.com/tvanantwerp/strider.git
+   cd strider
    ```
 
 2. Make the Xcode project:
@@ -48,16 +48,16 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 3. Build the app:
 
    ```sh
-   xcodebuild -scheme TreadmillController -configuration Release -derivedDataPath build/Release build
+   xcodebuild -scheme Strider -configuration Release -derivedDataPath build/Release build
    ```
 
 4. Copy it into Applications:
 
    ```sh
-   cp -R build/Release/Build/Products/Release/TreadmillController.app /Applications/
+   cp -R build/Release/Build/Products/Release/Strider.app /Applications/
    ```
 
-5. Open **Treadmill Controller** from Applications. It has no Dock icon; look for it in the menu bar.
+5. Open **Strider** from Applications. It has no Dock icon; look for it in the menu bar.
 
 The first time it runs, macOS asks to let the app use Bluetooth. Say yes, or it can't reach the treadmill. If you said no, turn it on in **System Settings → Privacy & Security → Bluetooth**.
 
@@ -87,15 +87,17 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 ## Where your walks are kept
 
-Walks are saved in `~/Library/Application Support/TreadmillController/`. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
+Walks are saved in `~/Library/Application Support/Strider/`.
+
+Strider used to be called Treadmill Controller. Quit the old app before you open Strider for the first time. Strider then copies your walks and settings from it, and leaves the old copies where they were. After that, you can delete `TreadmillController` from Applications. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
 
 ## Trying it without a treadmill
 
 The app can run with a pretend treadmill and strap. That's useful for trying it out or for working on the screens. Build a Debug copy and start it with `-simulate YES`:
 
 ```sh
-xcodebuild -scheme TreadmillController -configuration Debug -derivedDataPath build/DerivedData build
-build/DerivedData/Build/Products/Debug/TreadmillController.app/Contents/MacOS/TreadmillController -simulate YES
+xcodebuild -scheme Strider -configuration Debug -derivedDataPath build/DerivedData build
+build/DerivedData/Build/Products/Debug/Strider.app/Contents/MacOS/Strider -simulate YES
 ```
 
 Pretend walks are only kept in memory, so they never mix with your real history. A simulated run also leaves the launch at login setting alone.
@@ -116,7 +118,7 @@ Test each part on its own:
 
 ```sh
 swift test --package-path TreadmillCore
-xcodebuild test -scheme TreadmillController -derivedDataPath build/DerivedData
+xcodebuild test -scheme Strider -derivedDataPath build/DerivedData
 ```
 
 The app's tests use a fake Bluetooth link and an in-memory database. They never touch Bluetooth or your saved walks.

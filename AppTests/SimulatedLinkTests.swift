@@ -1,6 +1,6 @@
 import Testing
 import TreadmillCore
-@testable import TreadmillController
+@testable import Strider
 
 /// A simulated link that only moves when the test calls `advance()`, with every event it sends.
 @MainActor private final class Harness {
