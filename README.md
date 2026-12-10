@@ -13,7 +13,7 @@ It's built for walking at a standing desk while you work. You can change the spe
   - Speed down: `⌃⌥↓`
   - Pause or resume: `⌃⌥.`
   - Start a new walk has no shortcut by default, so a stray key press can't start the belt while nobody is on it. You can set one in Settings.
-- **Heart rate strap.** If a Garmin HRM-Pro+ chest strap is in range, the app reads your heart rate and steps from it too. Your Garmin watch stays connected to the strap at the same time.
+- **Heart rate strap.** Strider reads heart rate from the heart rate monitor you choose in Settings, and steps too from monitors that count them, such as the Garmin HRM-Pro+. Your Garmin watch stays connected to the strap at the same time.
 - **Walk history.** Every walk is saved on your Mac. The History tab groups walks by day and shows each walk's distance, time, steps and heart rate. A Copy button copies the distance, ready to paste into Garmin Connect. Click a walk to see its full details and a chart of speed and heart rate.
 - **Export.** Settings can save all your walks as CSV files, so your data is never stuck in the app.
 - **Miles or kilometres.** Miles and mph by default, with a setting to switch.
@@ -26,7 +26,7 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 
 - A Mac running **macOS 26** or later
 - A **KingSmith WalkingPad MC11**. Other treadmills that use the standard Bluetooth fitness machine service might work, but haven't been tried.
-- Optional: a **Garmin HRM-Pro+** chest strap. Other straps might work, but the app looks for one whose name starts with `HRMPro`.
+- Optional: a heart rate monitor that uses the standard Bluetooth heart rate service, such as a **Garmin HRM-Pro+** chest strap.
 
 ## Install
 
@@ -75,7 +75,7 @@ To update later, pull the latest code and repeat steps 2 to 4. Quit the app befo
 
 ## Using it
 
-**Connecting.** Switch on the treadmill (and put on the strap, if you use one). The app finds them on its own: the treadmill by its Bluetooth name, `KS-AP-MC11`, and the strap by a name starting with `HRMPro`. It remembers both and reconnects to them from then on. If you change devices, use **Forget devices** in Settings.
+**Connecting.** Switch on the treadmill, open Settings, and click **Find…** next to Treadmill. Pick yours from the list of nearby treadmills, which shows each one's signal strength. Do the same for a heart rate monitor, if you use one. Strider remembers both and reconnects to them from then on. It never connects to a device you haven't chosen, so it can't take over someone else's treadmill. The heart rate monitor connects only during a walk. Use **Forget** next to a device to stop using it.
 
 The treadmill only accepts one Bluetooth connection at a time, so close KingSmith's phone app if it's open.
 
@@ -91,7 +91,7 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 - **Now:** your live numbers and a chart of speed and heart rate for the walk in progress
 - **History:** your past walks
-- **Settings:** units, heart rate zones, keyboard shortcuts, launch at login, forgetting devices, and CSV export
+- **Settings:** units, heart rate zones, keyboard shortcuts, launch at login, your treadmill and heart rate monitor, and CSV export
 
 ## Where your walks are kept
 
@@ -107,6 +107,8 @@ build/DerivedData/Build/Products/Debug/Strider.app/Contents/MacOS/Strider -simul
 ```
 
 Pretend walks are only kept in memory, so they never mix with your real history. A simulated run also leaves the launch at login setting alone.
+
+A simulated run starts with a pretend treadmill and heart rate monitor already chosen. **Find…** in Settings lists pretend devices to choose from. Choices and other settings changes made in a simulated run aren't saved.
 
 Two more options make the pretend devices switch off after a number of seconds, to try out what happens when a walk ends or the strap drops out:
 

@@ -13,7 +13,37 @@ import TreadmillCore
 /// The pretend strap connects only while the app wants it, and reports skin contact.
 /// `-simulateStrapOffAfter <seconds>` makes it report no skin contact from that many seconds
 /// after launch, as if the owner took it off.
+///
+/// It connects only to the chosen treadmill and heart rate monitor, given when it is made and
+/// changed by `useDevice` and `forgetDevice`. With no treadmill chosen, nothing connects, no
+/// readings arrive and commands fail. Finding reports a short, fixed list of pretend devices
+/// of one kind (see `pretendDevices(_:)`) straight away and then every second, and never
+/// connects to any of them.
 @MainActor final class SimulatedLink: DeviceLink {
+    /// A nearby device the simulated link pretends to see while finding.
+    struct PretendDevice: Equatable {
+        let id: UUID
+        let name: String?
+        let rssi: Int
+    }
+
+    /// The pretend devices of `kind`, in the order they are reported.
+    static func pretendDevices(_ kind: DeviceKind) -> [PretendDevice] {
+        switch kind {
+        case .treadmill:
+            [
+                PretendDevice(id: UUID(uuidString: "5CD1D151-08EE-4E17-B5C8-F16B94E5E814")!, name: "KS-AP-MC11", rssi: -55),
+                PretendDevice(id: UUID(uuidString: "4BB93413-5642-4E20-9C2B-D0A4906B653B")!, name: "Office Treadmill", rssi: -82),
+            ]
+        case .heartRateMonitor:
+            [
+                PretendDevice(id: UUID(uuidString: "52966D57-2570-449C-9944-25364DD2B1FC")!, name: "HRMPro+:123456", rssi: -58),
+                PretendDevice(id: UUID(uuidString: "46D2CD2D-CD5C-46D4-9BF7-0031BA8359F0")!, name: "Chest Strap", rssi: -71),
+                PretendDevice(id: UUID(uuidString: "273B6093-0D0E-483C-AC2E-CD2D9E77FB07")!, name: nil, rssi: -88),
+            ]
+        }
+    }
+
     /// What the pretend belt is doing.
     private enum Phase: Equatable {
         case moving
@@ -54,7 +84,16 @@ import TreadmillCore
     private let offAfterSeconds: Int?
     private let strapOffAfterSeconds: Int?
     private var isStarted = false
+    /// The treadmill to connect to. Nil means none has been chosen.
+    private var treadmillID: UUID?
+    /// The heart rate monitor to connect to while the strap is wanted. Nil means none has been chosen.
+    private var heartRateMonitorID: UUID?
+    private var treadmillIsConnected = false
     private var strapIsConnected = false
+    /// Whether the app wants the strap, remembered even when no heart rate monitor is chosen yet.
+    private var strapWanted = false
+    /// The kind of device being found, or nil when not finding.
+    private var findingKind: DeviceKind?
     /// True once the pretend devices have turned off. Nothing more happens after that.
     private var isOff = false
     private var secondsSinceStart = 0
@@ -73,22 +112,28 @@ import TreadmillCore
     ///   - commandDelay: How long a command takes to be accepted, like the real round trip.
     ///   - offAfterSeconds: When set, the pretend treadmill and strap disconnect for good after this many seconds.
     ///   - strapOffAfterSeconds: When set, the pretend strap reports no skin contact after this many seconds.
+    ///   - treadmillID: The chosen treadmill, or nil when none is chosen.
+    ///   - heartRateMonitorID: The chosen heart rate monitor, or nil when none is chosen.
     init(
         tickInterval: Duration? = .seconds(1),
         commandDelay: Duration = .milliseconds(200),
         offAfterSeconds: Int? = nil,
-        strapOffAfterSeconds: Int? = nil
+        strapOffAfterSeconds: Int? = nil,
+        treadmillID: UUID? = pretendDevices(.treadmill)[0].id,
+        heartRateMonitorID: UUID? = pretendDevices(.heartRateMonitor)[0].id
     ) {
         self.tickInterval = tickInterval
         self.commandDelay = commandDelay
         self.offAfterSeconds = offAfterSeconds
         self.strapOffAfterSeconds = strapOffAfterSeconds
+        self.treadmillID = treadmillID
+        self.heartRateMonitorID = heartRateMonitorID
     }
 
     func start() {
         guard !isStarted else { return }
         isStarted = true
-        onEvent?(.treadmillConnected)
+        setTreadmillConnected(treadmillID != nil)
         guard let tickInterval else { return }
         Task { [weak self] in
             while true {
@@ -101,7 +146,7 @@ import TreadmillCore
 
     func send(_ command: ControlCommand) async throws(LinkError) {
         try command.checkSpeed()
-        guard isStarted, !isOff else { throw .notConnected }
+        guard treadmillIsConnected else { throw .notConnected }
         try? await Task.sleep(for: commandDelay)
         switch command {
         case .requestControl:
@@ -124,17 +169,45 @@ import TreadmillCore
     }
 
     func setStrapWanted(_ wanted: Bool) {
-        guard isStarted, !isOff, wanted != strapIsConnected else { return }
-        strapIsConnected = wanted
-        onEvent?(wanted ? .strapConnected : .strapDisconnected)
+        guard isStarted, !isOff else { return }
+        strapWanted = wanted
+        setStrapConnected(wanted && heartRateMonitorID != nil)
     }
 
-    func forgetDevices() {
+    func startFinding(_ kind: DeviceKind) {
         guard !isOff else { return }
-        onEvent?(.treadmillDisconnected)
-        if strapIsConnected { onEvent?(.strapDisconnected) }
-        onEvent?(.treadmillConnected)
-        if strapIsConnected { onEvent?(.strapConnected) }
+        findingKind = kind
+        sendSightings()
+    }
+
+    func stopFinding() {
+        findingKind = nil
+    }
+
+    func useDevice(_ kind: DeviceKind, id: UUID) {
+        guard !isOff else { return }
+        switch kind {
+        case .treadmill:
+            setTreadmillConnected(false)
+            treadmillID = id
+            if isStarted { setTreadmillConnected(true) }
+        case .heartRateMonitor:
+            setStrapConnected(false)
+            heartRateMonitorID = id
+            setStrapConnected(strapWanted)
+        }
+    }
+
+    func forgetDevice(_ kind: DeviceKind) {
+        guard !isOff else { return }
+        switch kind {
+        case .treadmill:
+            setTreadmillConnected(false)
+            treadmillID = nil
+        case .heartRateMonitor:
+            setStrapConnected(false)
+            heartRateMonitorID = nil
+        }
     }
 
     /// Moves the pretend world forward by one second and sends that second's events.
@@ -143,11 +216,8 @@ import TreadmillCore
         secondsSinceStart += 1
         if let offAfterSeconds, secondsSinceStart > offAfterSeconds {
             isOff = true
-            onEvent?(.treadmillDisconnected)
-            if strapIsConnected {
-                strapIsConnected = false
-                onEvent?(.strapDisconnected)
-            }
+            setTreadmillConnected(false)
+            setStrapConnected(false)
             return
         }
         switch phase {
@@ -181,6 +251,29 @@ import TreadmillCore
         }
         heartRate = min(110, max(90, heartRate + Int.random(in: -2...2)))
         sendStrapValues()
+        sendSightings()
+    }
+
+    /// Reports the treadmill connecting or dropping, if that changes anything.
+    private func setTreadmillConnected(_ connected: Bool) {
+        guard connected != treadmillIsConnected else { return }
+        treadmillIsConnected = connected
+        onEvent?(connected ? .treadmillConnected : .treadmillDisconnected)
+    }
+
+    /// Reports the strap connecting or dropping, if that changes anything.
+    private func setStrapConnected(_ connected: Bool) {
+        guard connected != strapIsConnected else { return }
+        strapIsConnected = connected
+        onEvent?(connected ? .strapConnected : .strapDisconnected)
+    }
+
+    /// Reports every pretend device of the kind being found, if finding.
+    private func sendSightings() {
+        guard let findingKind else { return }
+        for device in Self.pretendDevices(findingKind) {
+            onEvent?(.deviceSeen(findingKind, id: device.id, name: device.name, rssi: device.rssi))
+        }
     }
 
     /// Sends the pretend strap's values for this second, if it is connected.
@@ -201,8 +294,9 @@ import TreadmillCore
         exactKilocalories += 0.08 * kmh / 4
     }
 
-    /// Sends the counters the way the treadmill reports them: distance in 10 m jumps.
+    /// Sends the counters the way the treadmill reports them, distance in 10 m jumps, if the treadmill is connected.
     private func sendReading() {
+        guard treadmillIsConnected else { return }
         onEvent?(.reading(TreadmillReading(
             speedHundredthsKmh: speed,
             distanceMeters: Int(exactMeters) / 10 * 10,

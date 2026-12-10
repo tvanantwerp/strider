@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import TreadmillCore
 @testable import Strider
@@ -154,4 +155,87 @@ import TreadmillCore
     events = []
     link.advance()
     #expect(events == [.treadmillDisconnected])
+}
+
+/// Only the sightings among `events`.
+private func seen(_ events: [LinkEvent]) -> [LinkEvent] {
+    events.filter { if case .deviceSeen = $0 { true } else { false } }
+}
+
+/// The sightings the simulated link sends for `kind`, in list order.
+@MainActor private func expectedSightings(_ kind: DeviceKind) -> [LinkEvent] {
+    SimulatedLink.pretendDevices(kind).map { .deviceSeen(kind, id: $0.id, name: $0.name, rssi: $0.rssi) }
+}
+
+@Test @MainActor func simulatedFindingListsPretendDevicesOfThatKindOnly() {
+    #expect(SimulatedLink.pretendDevices(.treadmill).map(\.name) == ["KS-AP-MC11", "Office Treadmill"])
+    #expect(SimulatedLink.pretendDevices(.heartRateMonitor).map(\.name) == ["HRMPro+:123456", "Chest Strap", nil])
+    let h = Harness()
+    h.events = []
+    h.link.startFinding(.treadmill)
+    #expect(h.events == expectedSightings(.treadmill))
+}
+
+@Test @MainActor func simulatedFindingRepeatsEachSecondUntilStopped() {
+    let h = Harness()
+    h.link.startFinding(.heartRateMonitor)
+    h.events = []
+    h.link.advance()
+    #expect(seen(h.events) == expectedSightings(.heartRateMonitor))
+    h.link.stopFinding()
+    h.events = []
+    h.link.advance()
+    #expect(seen(h.events).isEmpty)
+}
+
+@Test @MainActor func simulatedFindingNeverConnectsOrSendsAnything() async {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, treadmillID: nil, heartRateMonitorID: nil)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.setStrapWanted(true)
+    link.startFinding(.treadmill)
+    for _ in 0..<3 { link.advance() }
+    #expect(events.allSatisfy { if case .deviceSeen = $0 { true } else { false } })
+    await #expect(throws: LinkError.notConnected) { try await link.send(.startOrResume) }
+}
+
+@Test @MainActor func simulatedTreadmillConnectsOnceChosen() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, treadmillID: nil, heartRateMonitorID: nil)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.useDevice(.treadmill, id: SimulatedLink.pretendDevices(.treadmill)[1].id)
+    #expect(events == [.treadmillConnected])
+    link.advance()
+    #expect(events.contains { if case .reading = $0 { true } else { false } })
+}
+
+@Test @MainActor func simulatedChoosingAnotherTreadmillReconnects() {
+    let h = Harness()
+    h.events = []
+    h.link.useDevice(.treadmill, id: SimulatedLink.pretendDevices(.treadmill)[1].id)
+    #expect(h.events == [.treadmillDisconnected, .treadmillConnected])
+}
+
+@Test @MainActor func simulatedForgettingTheTreadmillStopsItsReadings() async {
+    let h = Harness()
+    h.events = []
+    h.link.forgetDevice(.treadmill)
+    #expect(h.events == [.treadmillDisconnected])
+    #expect(h.advance(3).isEmpty)
+    await #expect(throws: LinkError.notConnected) { try await h.link.send(.pause) }
+}
+
+@Test @MainActor func simulatedMonitorNeedsChoosingAndWanting() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, heartRateMonitorID: nil)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.setStrapWanted(true)
+    #expect(!events.contains(.strapConnected))
+    link.useDevice(.heartRateMonitor, id: SimulatedLink.pretendDevices(.heartRateMonitor)[0].id)
+    #expect(events.last == .strapConnected)
+    link.forgetDevice(.heartRateMonitor)
+    #expect(events.last == .strapDisconnected)
 }

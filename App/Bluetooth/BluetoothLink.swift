@@ -2,7 +2,7 @@ import CoreBluetooth
 import os
 import TreadmillCore
 
-/// The real connection to the WalkingPad MC11 and the HRM-Pro+ strap over CoreBluetooth.
+/// The real connection to the chosen treadmill and heart rate monitor over CoreBluetooth.
 ///
 /// Connecting, reconnecting and subscribing never write to the treadmill's control point.
 /// The only write is in `send(_:)`, which only owner actions call. Nothing in this class calls it.
@@ -19,8 +19,6 @@ import TreadmillCore
         static let cadence = CBUUID(string: "2A53")
     }
 
-    private static let treadmillName = "KS-AP-MC11"
-    private static let strapNamePrefix = "HRMPro"
     private static let replyTimeout: Duration = .seconds(3)
     private static let connectRetryDelay: Duration = .seconds(2)
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "strap")
@@ -34,8 +32,17 @@ import TreadmillCore
 
     var onEvent: ((LinkEvent) -> Void)?
 
-    private let settings: AppSettings
     private var central: CBCentralManager?
+    /// The treadmill to connect to. Changed only by `useDevice` and `forgetDevice`.
+    private var treadmillID: UUID?
+    /// The heart rate monitor to connect to while the strap is wanted. Changed only by `useDevice` and `forgetDevice`.
+    private var heartRateMonitorID: UUID?
+    /// The kind of device being found, or nil when not finding.
+    private var findingKind: DeviceKind?
+    /// The devices reported while finding, so a chosen one can be connected without waiting to see it again.
+    private var seenPeripherals: [UUID: CBPeripheral] = [:]
+    /// Whether the current scan reports every advertisement rather than one per device.
+    private var scanReportsEverySighting = false
     private var treadmill: CBPeripheral?
     private var strap: CBPeripheral?
     private var treadmillIsConnected = false
@@ -55,8 +62,12 @@ import TreadmillCore
     private var isSending = false
     private var sendQueue: [CheckedContinuation<Void, Never>] = []
 
-    init(settings: AppSettings) {
-        self.settings = settings
+    /// - Parameters:
+    ///   - treadmillID: The chosen treadmill, or nil when none is chosen.
+    ///   - heartRateMonitorID: The chosen heart rate monitor, or nil when none is chosen.
+    init(treadmillID: UUID?, heartRateMonitorID: UUID?) {
+        self.treadmillID = treadmillID
+        self.heartRateMonitorID = heartRateMonitorID
         super.init()
     }
 
@@ -67,7 +78,7 @@ import TreadmillCore
         central = CBCentralManager(delegate: self, queue: .main)
     }
 
-    /// Connects to the remembered strap, or looks for one, when wanted. When not wanted, cancels the
+    /// Connects to the chosen strap, or looks for it, when wanted. When not wanted, cancels the
     /// connection and forgets the peripheral, keeping its ID, so nothing reconnects to it until it is wanted again.
     ///
     /// Cancelling only ends the Mac's connection. A watch connected to the same strap keeps its own.
@@ -78,7 +89,7 @@ import TreadmillCore
             if central?.state == .poweredOn { connectRememberedDevices() }
         } else {
             dropStrap()
-            scanIfSomethingMissing()
+            updateScan()
         }
     }
 
@@ -104,12 +115,43 @@ import TreadmillCore
         }
     }
 
-    func forgetDevices() {
-        settings.treadmillID = nil
-        settings.strapID = nil
-        dropBothDevices()
-        session = ControlSession()
-        scanIfSomethingMissing()
+    func startFinding(_ kind: DeviceKind) {
+        findingKind = kind
+        seenPeripherals = [:]
+        updateScan()
+    }
+
+    func stopFinding() {
+        findingKind = nil
+        updateScan()
+    }
+
+    func useDevice(_ kind: DeviceKind, id: UUID) {
+        switch kind {
+        case .treadmill:
+            dropTreadmill()
+            session = ControlSession()
+            treadmillID = id
+            connectToChosen(.treadmill, id: id)
+        case .heartRateMonitor:
+            dropStrap()
+            heartRateMonitorID = id
+            if strapWanted { connectToChosen(.heartRateMonitor, id: id) }
+        }
+        updateScan()
+    }
+
+    func forgetDevice(_ kind: DeviceKind) {
+        switch kind {
+        case .treadmill:
+            dropTreadmill()
+            session = ControlSession()
+            treadmillID = nil
+        case .heartRateMonitor:
+            dropStrap()
+            heartRateMonitorID = nil
+        }
+        updateScan()
     }
 
     // MARK: Sending
@@ -164,54 +206,70 @@ import TreadmillCore
 
     // MARK: Finding and connecting
 
-    /// Connects to the remembered devices, then scans for whichever is still missing.
+    /// Connects to the chosen devices, then scans for whichever is still missing.
     /// The strap is left alone unless it is wanted.
     private func connectRememberedDevices() {
-        guard let central else { return }
-        if treadmill == nil, let id = settings.treadmillID,
-           let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
-            adoptTreadmill(peripheral)
-        }
-        if strapWanted, strap == nil, let id = settings.strapID,
-           let peripheral = central.retrievePeripherals(withIdentifiers: [id]).first {
-            adoptStrap(peripheral)
-        }
-        scanIfSomethingMissing()
+        if treadmill == nil, let treadmillID { connectToChosen(.treadmill, id: treadmillID) }
+        if strapWanted, strap == nil, let heartRateMonitorID { connectToChosen(.heartRateMonitor, id: heartRateMonitorID) }
+        updateScan()
     }
 
-    /// Scans with no service filter, because the treadmill may not advertise its service; matching is by name.
-    private func scanIfSomethingMissing() {
+    /// Scans while finding, or while a chosen device is still missing, and stops otherwise.
+    ///
+    /// Scans with no service filter, because the treadmill may not advertise its service, so finding also matches
+    /// it by name. Chosen devices are recognised by ID.
+    /// While finding, every advertisement is reported, not just the first from each device, so signal strength
+    /// keeps updating.
+    private func updateScan() {
         guard let central, central.state == .poweredOn else { return }
-        if treadmill == nil || (strapWanted && strap == nil) {
-            if !central.isScanning { central.scanForPeripherals(withServices: nil) }
-        } else if central.isScanning {
+        let wantsScan = findingKind != nil
+            || (treadmillID != nil && treadmill == nil)
+            || (strapWanted && heartRateMonitorID != nil && strap == nil)
+        guard wantsScan else {
+            if central.isScanning { central.stopScan() }
+            return
+        }
+        let wantsEverySighting = findingKind != nil
+        if central.isScanning {
+            guard wantsEverySighting != scanReportsEverySighting else { return }
             central.stopScan()
         }
+        central.scanForPeripherals(
+            withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: wantsEverySighting]
+        )
+        scanReportsEverySighting = wantsEverySighting
     }
 
-    private func adoptTreadmill(_ peripheral: CBPeripheral) {
-        treadmill = peripheral
-        settings.treadmillID = peripheral.identifier
-        peripheral.delegate = self
-        central?.connect(peripheral)
+    /// Connects to the chosen device with `id` as `kind`, if Bluetooth is on and the Mac can find it without scanning:
+    /// either it was seen while finding, or the Mac already knows it. Otherwise the scan finds it later.
+    private func connectToChosen(_ kind: DeviceKind, id: UUID) {
+        guard let central, central.state == .poweredOn,
+              let peripheral = seenPeripherals[id] ?? central.retrievePeripherals(withIdentifiers: [id]).first
+        else { return }
+        adopt(peripheral, as: kind)
     }
 
-    private func adoptStrap(_ peripheral: CBPeripheral) {
-        strap = peripheral
-        settings.strapID = peripheral.identifier
+    /// Makes `peripheral` the current device of `kind` and connects to it.
+    private func adopt(_ peripheral: CBPeripheral, as kind: DeviceKind) {
+        switch kind {
+        case .treadmill: treadmill = peripheral
+        case .heartRateMonitor: strap = peripheral
+        }
         peripheral.delegate = self
         central?.connect(peripheral)
     }
 
     /// Cancels both connections without reconnecting, and reports the ones that were up as dropped.
     private func dropBothDevices() {
-        if let treadmill {
-            treadmill.delegate = nil
-            if central?.state == .poweredOn { central?.cancelPeripheralConnection(treadmill) }
-        }
+        dropTreadmill()
+        dropStrap()
+    }
+
+    /// Cancels the treadmill's connection, or its wait to connect, without reconnecting, and reports it dropped if it was up.
+    private func dropTreadmill() {
+        cancelConnection(to: treadmill)
         treadmill = nil
         markTreadmillDisconnected()
-        dropStrap()
     }
 
     /// Cancels the strap's connection, or its wait to connect, without reconnecting, and reports it dropped if it was up.
@@ -219,12 +277,16 @@ import TreadmillCore
     /// The drop is reported straight away rather than when CoreBluetooth confirms it. By then
     /// `strap` is nil, so the confirmation is ignored and doesn't reconnect.
     private func dropStrap() {
-        if let strap {
-            strap.delegate = nil
-            if central?.state == .poweredOn { central?.cancelPeripheralConnection(strap) }
-        }
+        cancelConnection(to: strap)
         strap = nil
         markStrapDisconnected()
+    }
+
+    /// Stops listening to `peripheral` and cancels its connection, or its wait to connect.
+    private func cancelConnection(to peripheral: CBPeripheral?) {
+        guard let peripheral else { return }
+        peripheral.delegate = nil
+        if central?.state == .poweredOn { central?.cancelPeripheralConnection(peripheral) }
     }
 
     /// Reports the strap's drop if it was connected.
@@ -257,11 +319,10 @@ import TreadmillCore
         }
     }
 
-    /// Bluetooth went off or away, which ends every connection. When it comes back,
-    /// the remembered IDs in `settings` are used to find the devices again.
-    private func handleBluetoothLost(reason: String?) {
-        dropBothDevices()
-        if let reason { onEvent?(.bluetoothUnavailable(reason)) }
+    /// Reports the device's name, if it has one, so the app can remember it.
+    private func sendName(of peripheral: CBPeripheral, as kind: DeviceKind) {
+        guard let name = peripheral.name, !name.isEmpty else { return }
+        onEvent?(.deviceNamed(kind, id: peripheral.identifier, name: name))
     }
 
     /// Connects again to the remembered device with `id`, if it is still ours and still disconnected.
@@ -318,17 +379,22 @@ import TreadmillCore
 
 extension BluetoothLink: @MainActor CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        switch central.state {
-        case .poweredOn:
+        let availability: BluetoothAvailability = switch central.state {
+        case .poweredOn: .on
+        case .poweredOff: .off
+        case .unauthorized: .notAllowed
+        case .unsupported: .unsupported
+        default: .starting
+        }
+        onEvent?(.bluetooth(availability))
+        if availability == .on {
             connectRememberedDevices()
-        case .poweredOff:
-            handleBluetoothLost(reason: "Bluetooth is off. Turn it on to connect to the treadmill.")
-        case .unauthorized:
-            handleBluetoothLost(reason: "Strider isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth.")
-        case .unsupported:
-            handleBluetoothLost(reason: "This Mac doesn't support Bluetooth Low Energy.")
-        default:
-            handleBluetoothLost(reason: nil)
+        } else {
+            // Bluetooth going away ends every connection. When it comes back,
+            // the chosen IDs are used to find the devices again. Devices seen before the drop
+            // can't be connected to any more, so they are forgotten too.
+            dropBothDevices()
+            seenPeripherals = [:]
         }
     }
 
@@ -339,24 +405,32 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? ""
-        let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
-        if treadmill == nil, name == Self.treadmillName {
-            adoptTreadmill(peripheral)
-        } else if strapWanted, strap == nil, services.contains(UUIDs.heartRateService), name.hasPrefix(Self.strapNamePrefix) {
-            adoptStrap(peripheral)
+        let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString)
+        let id = peripheral.identifier
+        if let findingKind, findingKind.matches(name: name, advertisedServices: services) {
+            seenPeripherals[id] = peripheral
+            onEvent?(.deviceSeen(findingKind, id: id, name: name.isEmpty ? nil : name, rssi: RSSI.intValue))
         }
-        scanIfSomethingMissing()
+        // Only a device the owner chose is ever connected. Seeing one, even by a treadmill's name, never chooses it.
+        if treadmill == nil, id == treadmillID {
+            adopt(peripheral, as: .treadmill)
+        } else if strapWanted, strap == nil, id == heartRateMonitorID {
+            adopt(peripheral, as: .heartRateMonitor)
+        }
+        updateScan()
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         if peripheral.identifier == treadmill?.identifier {
             treadmillIsConnected = true
             onEvent?(.treadmillConnected)
+            sendName(of: peripheral, as: .treadmill)
             peripheral.discoverServices([UUIDs.fitnessMachine])
         } else if peripheral.identifier == strap?.identifier {
             strapIsConnected = true
             hasLoggedSensorContactSupport = false
             onEvent?(.strapConnected)
+            sendName(of: peripheral, as: .heartRateMonitor)
             peripheral.discoverServices([UUIDs.heartRateService, UUIDs.cadenceService])
         }
     }

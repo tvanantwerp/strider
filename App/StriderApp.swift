@@ -1,6 +1,7 @@
 import AppKit
 import SwiftData
 import SwiftUI
+import TreadmillCore
 
 /// The menu bar app: the walking figure and live numbers in the menu bar, the panel under it,
 /// and the main window for history and settings.
@@ -17,7 +18,7 @@ struct StriderApp: App {
     ///
     /// Unit tests run inside this app, so while they do it uses a simulated link that never ticks
     /// and an in-memory store: tests must never ask for Bluetooth or touch the owner's walks.
-    /// `-simulate YES` also keeps its pretend walks in memory, out of the owner's history.
+    /// `-simulate YES` also keeps its pretend walks in memory, out of the owner's history, and never saves a settings change.
     /// Neither kind of run touches the owner's login items or copies anything from the app's old name,
     /// and tests don't take over the keyboard shortcuts.
     init() {
@@ -30,17 +31,24 @@ struct StriderApp: App {
             "NSDisabledDictationMenuItem": true,
             "NSDisabledCharacterPaletteMenuItem": true,
         ])
-        let settings = AppSettings()
+        let settings = AppSettings(savesChanges: !isHostingTests && !SimulatedLink.isRequested)
         let link: DeviceLink
         if isHostingTests {
             link = SimulatedLink(tickInterval: nil)
         } else if SimulatedLink.isRequested {
+            // A simulated run starts with the first pretend devices chosen. These settings aren't saved.
+            for kind in DeviceKind.allCases {
+                let first = SimulatedLink.pretendDevices(kind)[0]
+                settings[device: kind] = SavedDevice(id: first.id, name: first.name)
+            }
             link = SimulatedLink(
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
-                strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds
+                strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
+                treadmillID: settings.treadmill?.id,
+                heartRateMonitorID: settings.heartRateMonitor?.id
             )
         } else {
-            link = BluetoothLink(settings: settings)
+            link = BluetoothLink(treadmillID: settings.treadmill?.id, heartRateMonitorID: settings.heartRateMonitor?.id)
         }
         let container = WalkRecorder.makeContainer(inMemory: isHostingTests || SimulatedLink.isRequested)
         // The recorder writes through the same context the window reads, so History updates as soon as a walk

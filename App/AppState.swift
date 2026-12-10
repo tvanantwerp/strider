@@ -22,6 +22,8 @@ enum BeltState: Equatable, Sendable {
 /// Commands go to the treadmill only from `speedUp()`, `speedDown()`, `primaryAction()`,
 /// `pauseOrResume()` and `startWalk()`. Nothing else here ever sends one. The keyboard shortcuts
 /// call only those, once `connectShortcuts()` has run.
+///
+/// Seeing a device never chooses it. Only `choose(_:)` does.
 @Observable @MainActor final class AppState {
     /// How long a speed the Mac sent stays the basis for the next press.
     static let sentTargetLifetime: TimeInterval = 2
@@ -40,8 +42,20 @@ enum BeltState: Equatable, Sendable {
     private(set) var strapConnected = false
     /// Samples from the walk in progress that arrived since the app started.
     private(set) var liveSamples: [WalkSample] = []
-    /// Something to tell the owner, such as a command that didn't work. Cleared when they try another command.
+    /// Something to tell the owner about an owner command that didn't work. Cleared when they try another command.
     private(set) var message: String?
+    /// Whether Bluetooth can be used on this Mac.
+    private(set) var bluetooth: BluetoothAvailability = .starting
+    /// The kind of device the owner is looking for right now, or nil when not looking.
+    private(set) var finding: DeviceKind?
+    /// The compatible devices seen since the owner started looking.
+    private(set) var foundDevices = FoundDeviceList()
+
+    /// Why the treadmill isn't connected, or nil when it is. Bluetooth problems come first.
+    var connectionNotice: String? {
+        DeviceText.connectionNotice(
+            bluetooth: bluetooth, treadmillChosen: settings.treadmill != nil, treadmillConnected: treadmillConnected)
+    }
 
     /// Totals for the walk in progress, or nil when there is none.
     var totals: WalkTotals? { tracker.totals }
@@ -137,9 +151,39 @@ enum BeltState: Equatable, Sendable {
         register(.startWalk) { [weak self] in await self?.startWalk() }
     }
 
-    /// Forgets the remembered treadmill and strap, disconnects, and looks for them again.
-    func forgetDevices() {
-        link.forgetDevices()
+    /// Forgets the chosen device of `kind`: clears it from settings and tells the link to drop it and stop reconnecting.
+    func forget(_ kind: DeviceKind) {
+        settings[device: kind] = nil
+        link.forgetDevice(kind)
+    }
+
+    /// Starts looking for nearby devices of `kind`, with an empty list.
+    func startFinding(_ kind: DeviceKind) {
+        foundDevices = FoundDeviceList()
+        finding = kind
+        link.startFinding(kind)
+    }
+
+    /// Stops looking for nearby devices. Does nothing if not looking.
+    func stopFinding() {
+        guard finding != nil else { return }
+        finding = nil
+        link.stopFinding()
+    }
+
+    /// Chooses a device from the list for the kind being looked for, then stops looking.
+    ///
+    /// Does nothing if not looking. Choosing the device that is already chosen leaves it connected as it is.
+    /// A device already chosen as the other kind is refused, because one device can't be both.
+    /// The link is told before looking stops, because it still holds the seen device until then.
+    func choose(_ device: FoundDevice) {
+        guard let kind = finding else { return }
+        let otherKind: DeviceKind = kind == .treadmill ? .heartRateMonitor : .treadmill
+        if settings[device: kind]?.id != device.id, settings[device: otherKind]?.id != device.id {
+            settings[device: kind] = SavedDevice(id: device.id, name: device.name)
+            link.useDevice(kind, id: device.id)
+        }
+        stopFinding()
     }
 
     /// Every saved walk, for exporting.
@@ -316,8 +360,14 @@ enum BeltState: Equatable, Sendable {
         case .cadence(let perMinute):
             tracker.ingestCadence(perMinute, at: time)
             record([])
-        case .bluetoothUnavailable(let reason):
-            message = reason
+        case .deviceNamed(let kind, let id, let name):
+            if let saved = settings[device: kind], saved.id == id, saved.name == nil {
+                settings[device: kind] = SavedDevice(id: id, name: name)
+            }
+        case .bluetooth(let availability):
+            bluetooth = availability
+        case .deviceSeen(let kind, let id, let name, let rssi):
+            if finding == kind { foundDevices.saw(id: id, name: name, rssi: rssi) }
         }
     }
 

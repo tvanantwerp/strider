@@ -17,8 +17,8 @@ import TreadmillCore
         #expect(settings.units == .imperial)
         #expect(settings.launchAtLogin == true)
         #expect(settings.loginItemSetUp == false)
-        #expect(settings.treadmillID == nil)
-        #expect(settings.strapID == nil)
+        #expect(settings.treadmill == nil)
+        #expect(settings.heartRateMonitor == nil)
         #expect(settings.age == nil)
         #expect(settings.maxHeartRate == nil)
         #expect(settings.restingHeartRate == nil)
@@ -33,8 +33,8 @@ import TreadmillCore
         first.units = .metric
         first.launchAtLogin = false
         first.loginItemSetUp = true
-        first.treadmillID = treadmill
-        first.strapID = strap
+        first.treadmill = SavedDevice(id: treadmill, name: "KS-AP-MC11")
+        first.heartRateMonitor = SavedDevice(id: strap, name: "HRMPro+:123456")
         first.age = 35
         first.maxHeartRate = 190
         first.restingHeartRate = 58
@@ -43,25 +43,71 @@ import TreadmillCore
         #expect(second.units == .metric)
         #expect(second.launchAtLogin == false)
         #expect(second.loginItemSetUp == true)
-        #expect(second.treadmillID == treadmill)
-        #expect(second.strapID == strap)
+        #expect(second.treadmill == SavedDevice(id: treadmill, name: "KS-AP-MC11"))
+        #expect(second.heartRateMonitor == SavedDevice(id: strap, name: "HRMPro+:123456"))
         #expect(second.age == 35)
         #expect(second.maxHeartRate == 190)
         #expect(second.restingHeartRate == 58)
     }
 }
 
-@Test @MainActor func clearingDeviceIDsPersists() {
+@Test @MainActor func clearingSavedDevicesPersists() {
     withThrowawayDefaults { defaults in
         let first = AppSettings(defaults: defaults)
-        first.treadmillID = UUID()
-        first.strapID = UUID()
-        first.treadmillID = nil
-        first.strapID = nil
+        first.treadmill = SavedDevice(id: UUID(), name: "KS-AP-MC11")
+        first.heartRateMonitor = SavedDevice(id: UUID(), name: "HRMPro+:123456")
+        first.treadmill = nil
+        first.heartRateMonitor = nil
 
         let second = AppSettings(defaults: defaults)
-        #expect(second.treadmillID == nil)
-        #expect(second.strapID == nil)
+        #expect(second.treadmill == nil)
+        #expect(second.heartRateMonitor == nil)
+        #expect(defaults.string(forKey: "treadmillName") == nil)
+        #expect(defaults.string(forKey: "strapName") == nil)
+    }
+}
+
+@Test @MainActor func devicesSavedBeforeNamesStillLoad() {
+    withThrowawayDefaults { defaults in
+        let treadmill = UUID(), strap = UUID()
+        defaults.set(treadmill.uuidString, forKey: "treadmillID")
+        defaults.set(strap.uuidString, forKey: "strapID")
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.treadmill == SavedDevice(id: treadmill, name: nil))
+        #expect(settings.heartRateMonitor == SavedDevice(id: strap, name: nil))
+    }
+}
+
+@Test @MainActor func aSavedNameWithoutAnIDIsIgnored() {
+    withThrowawayDefaults { defaults in
+        defaults.set("KS-AP-MC11", forKey: "treadmillName")
+        #expect(AppSettings(defaults: defaults).treadmill == nil)
+    }
+}
+
+@Test @MainActor func devicesCanBeReadAndSetByKind() {
+    withThrowawayDefaults { defaults in
+        let settings = AppSettings(defaults: defaults)
+        let device = SavedDevice(id: UUID(), name: "Chest Strap")
+        settings[device: .heartRateMonitor] = device
+        #expect(settings.heartRateMonitor == device)
+        #expect(settings[device: .treadmill] == nil)
+    }
+}
+
+@Test @MainActor func settingsThatDontSaveStartFromSavedValuesAndLeaveThemAlone() {
+    withThrowawayDefaults { defaults in
+        defaults.set("metric", forKey: "units")
+        let settings = AppSettings(defaults: defaults, savesChanges: false)
+        #expect(settings.units == .metric)
+        settings.units = .imperial
+        settings.treadmill = SavedDevice(id: UUID(), name: "KS-AP-MC11")
+        settings.age = 40
+        #expect(settings.units == .imperial)
+        let reloaded = AppSettings(defaults: defaults)
+        #expect(reloaded.units == .metric)
+        #expect(reloaded.treadmill == nil)
+        #expect(reloaded.age == nil)
     }
 }
 

@@ -1,0 +1,103 @@
+import Foundation
+import TreadmillCore
+
+extension BluetoothAvailability {
+    /// What to tell the owner when Bluetooth can't be used, or nil when it can (or hasn't said yet).
+    var problem: String? {
+        switch self {
+        case .off: "Bluetooth is off. Turn it on to connect to the treadmill."
+        case .notAllowed: "Strider isn't allowed to use Bluetooth. Allow it in System Settings, under Privacy & Security, Bluetooth."
+        case .unsupported: "This Mac doesn't support Bluetooth Low Energy."
+        case .on, .starting: nil
+        }
+    }
+}
+
+/// The wording for the devices the owner sees in the panel and in Settings.
+enum DeviceText {
+    /// The one thing to tell the owner about why the treadmill isn't connected, or nil when it is.
+    /// A Bluetooth problem comes first, then no treadmill chosen, then a chosen treadmill that isn't connected.
+    static func connectionNotice(bluetooth: BluetoothAvailability, treadmillChosen: Bool, treadmillConnected: Bool) -> String? {
+        if let problem = bluetooth.problem { return problem }
+        if !treadmillChosen { return "No treadmill chosen. Choose one in Settings." }
+        if !treadmillConnected { return "Treadmill not connected. Make sure it's switched on and nearby." }
+        return nil
+    }
+
+    /// The heading of the Devices section in Settings.
+    static let devicesHeading = "Devices"
+    static let findButton = "Find…"
+    static let forgetButton = "Forget"
+    static let chooseButton = "Choose"
+    static let cancelButton = "Cancel"
+
+    /// The line under a device's name in Settings: what is chosen and whether it is connected,
+    /// or what to do when nothing is chosen yet.
+    static func rowDetail(kind: DeviceKind, saved: SavedDevice?, connected: Bool) -> String {
+        guard let saved else {
+            switch kind {
+            case .treadmill: return "No treadmill chosen. Switch it on and click Find…"
+            case .heartRateMonitor: return "No heart rate monitor chosen. Put it on and click Find…"
+            }
+        }
+        let name = saved.name ?? "Saved \(kind.title.lowercased())"
+        let state: String
+        if connected {
+            state = "Connected"
+        } else {
+            state = kind == .treadmill ? "Not connected" : "Connects during a walk"
+        }
+        return "\(name) · \(state)"
+    }
+
+    static func findTitle(_ kind: DeviceKind) -> String {
+        switch kind {
+        case .treadmill: "Choose a treadmill"
+        case .heartRateMonitor: "Choose a heart rate monitor"
+        }
+    }
+
+    static func findHint(_ kind: DeviceKind) -> String {
+        switch kind {
+        case .treadmill: "Switch on your treadmill. If a phone app is connected to it, close that app first, or the treadmill won't show up."
+        case .heartRateMonitor: "Put on your heart rate monitor so it wakes up."
+        }
+    }
+
+    static let looking = "Looking for nearby devices…"
+
+    static func forgetQuestion(_ kind: DeviceKind) -> String {
+        switch kind {
+        case .treadmill: "Forget the treadmill?"
+        case .heartRateMonitor: "Forget the heart rate monitor?"
+        }
+    }
+
+    static let forgetExplanation = "Strider disconnects from it and stops connecting to it. You can choose it again with Find…"
+}
+
+extension DeviceKind {
+    /// The name shown for this kind of device.
+    var title: String {
+        switch self {
+        case .treadmill: "Treadmill"
+        case .heartRateMonitor: "Heart rate monitor"
+        }
+    }
+}
+
+extension SignalStrength {
+    var label: String {
+        switch self {
+        case .strong: "Strong signal"
+        case .fair: "Fair signal"
+        case .weak: "Weak signal"
+        case .unknown: "Signal unknown"
+        }
+    }
+}
+
+extension FoundDevice {
+    /// The device's name, or a stand-in when it doesn't announce one.
+    var displayName: String { name ?? "Unnamed device" }
+}
