@@ -240,6 +240,33 @@ private func seen(_ events: [LinkEvent]) -> [LinkEvent] {
     #expect(events.last == .strapDisconnected)
 }
 
+@Test @MainActor func simulatedFindingSwitchesToTheOtherKind() {
+    let h = Harness()
+    h.link.startFinding(.treadmill)
+    h.events = []
+    h.link.startFinding(.heartRateMonitor)
+    #expect(h.events == expectedSightings(.heartRateMonitor))
+    h.events = []
+    h.link.advance()
+    #expect(seen(h.events) == expectedSightings(.heartRateMonitor))
+}
+
+@Test @MainActor func simulatedChoosingAndFindingDoNothingOnceSwitchedOff() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, offAfterSeconds: 1, treadmillID: nil, heartRateMonitorID: nil)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.setStrapWanted(true)
+    link.advance()
+    link.advance()
+    events = []
+    link.useDevice(.treadmill, id: SimulatedLink.pretendDevices(.treadmill)[0].id)
+    link.useDevice(.heartRateMonitor, id: SimulatedLink.pretendDevices(.heartRateMonitor)[0].id)
+    link.startFinding(.treadmill)
+    link.advance()
+    #expect(events.isEmpty)
+}
+
 // MARK: Pretend devices without step counts
 
 @Test @MainActor func simulatedTreadmillCanSendNoStepCounts() {
