@@ -122,6 +122,16 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     var maxHeartRate: Int?
 }
 
+/// Where a walk left off, so that a walk that starts soon after in the same treadmill session counts only what's new.
+public struct SessionCarryOver: Codable, Equatable, Sendable {
+    /// The treadmill's counters at the walk's last reading.
+    var counters: Counters
+    /// When the walk ended.
+    var walkEndedAt: Date
+    /// The treadmill the counters came from, if the app said which.
+    var treadmillID: UUID?
+}
+
 /// A value from the strap and when it arrived.
 struct TimedValue: Codable, Equatable, Sendable {
     var value: Int
@@ -143,10 +153,11 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     /// When the current awake, disconnected period began. Nil while asleep or connected.
     var disconnectedAwakeSince: Date?
     var macIsAsleep = false
-    /// The treadmill's counters when the last walk ended without them going lower: after 2 minutes
-    /// disconnected, or after a stop. Kept until the next walk starts or a reading shows lower
-    /// counters, and saved with the rest of this state, so it survives the app quitting.
-    var timedOutCounters: Counters?
+    /// Where the last walk left off, when it ended without the counters going lower: after 2 minutes
+    /// disconnected, or after a stop. Kept until the next walk starts, or a reading shows it doesn't apply.
+    var carryOver: SessionCarryOver?
+    /// The treadmill that connected most recently, if the app said which.
+    var treadmillID: UUID?
     /// When the treadmill said it was stopped or reset while the belt was moving. Cleared once
     /// the belt is seen still, 15 seconds pass, or a new walk starts. No new walk can start until then.
     var stopRequestedAt: Date?

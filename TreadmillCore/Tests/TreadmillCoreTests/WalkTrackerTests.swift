@@ -645,10 +645,78 @@ private func saveAndRestore(_ tracker: WalkTracker) throws -> WalkTracker {
     tracker.treadmillDisconnected(at: t0 + 3)
     tracker.treadmillConnected(at: t0 + 4)
     var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.state)) as? [String: Any])
-    for key in ["stopRequestedAt", "pendingCounterDrop", "noReadingSinceDisconnect"] {
+    for key in ["stopRequestedAt", "pendingCounterDrop", "noReadingSinceDisconnect", "carryOver", "treadmillID"] {
         json.removeValue(forKey: key)
     }
+    // The name the previous version gave where a timed-out walk left off.
+    json["timedOutCounters"] = ["distanceMeters": 10, "elapsedSeconds": 5, "kilocalories": 1, "steps": 12]
     let older = try JSONSerialization.data(withJSONObject: json)
     let restored = WalkTracker(state: try JSONDecoder().decode(WalkTrackerState.self, from: older))
     #expect(restored.totals == tracker.totals)
+}
+
+// MARK: Where the last walk left off
+
+private let treadmillA = UUID(uuidString: "5CD1D151-08EE-4E17-B5C8-F16B94E5E814")!
+private let treadmillB = UUID(uuidString: "4BB93413-5642-4E20-9C2B-D0A4906B653B")!
+
+/// A tracker whose walk on `treadmill` ended after 2 minutes disconnected, at `t0 + 121`,
+/// with the treadmill at 2,000 m and 30 minutes.
+private func trackerAfterTimeout(on treadmill: UUID?) -> WalkTracker {
+    var tracker = WalkTracker()
+    tracker.treadmillConnected(id: treadmill, at: t0 - 1)
+    _ = tracker.ingest(reading(speed: 400, dist: 2000, el: 1800, steps: 3000, kcal: 120), at: t0)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    #expect(endedCount(tracker.tick(now: t0 + 121)) == 1)
+    return tracker
+}
+
+@Test func sameTreadmillWithinAnHourCountsOnlyTheNewPart() {
+    var tracker = trackerAfterTimeout(on: treadmillA)
+    tracker.treadmillConnected(id: treadmillA, at: t0 + 121 + 3599)
+    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 121 + 3600)
+    #expect(tracker.totals?.distanceMeters == 100)
+    #expect(tracker.totals?.movingSeconds == 60)
+}
+
+@Test func countersFromMoreThanAnHourAgoAreNotUsed() {
+    var tracker = trackerAfterTimeout(on: treadmillA)
+    tracker.treadmillConnected(id: treadmillA, at: t0 + 121 + 3600)
+    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 121 + 3601)
+    #expect(tracker.totals?.distanceMeters == 2100)
+    #expect(tracker.totals?.movingSeconds == 1860)
+}
+
+@Test func countersFromAnotherTreadmillAreNotUsed() {
+    var tracker = trackerAfterTimeout(on: treadmillA)
+    tracker.treadmillConnected(id: treadmillB, at: t0 + 200)
+    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 201)
+    #expect(tracker.totals?.distanceMeters == 2100)
+    #expect(tracker.totals?.movingSeconds == 1860)
+}
+
+@Test func yesterdaysWalkDoesNotShrinkTodaysWalk() throws {
+    // Yesterday's walk ended at 2,000 m and 30 minutes when the MC11 was switched off.
+    var restored = try saveAndRestore(trackerAfterTimeout(on: treadmillA))
+    // Today the MC11 starts from zero, but the app first hears it 40 minutes in, at 2,700 m.
+    let today = t0 + 24 * 3600
+    restored.restoredAfterRelaunch(at: today)
+    restored.treadmillConnected(id: treadmillA, at: today + 1)
+    let events = restored.ingest(reading(speed: 400, dist: 2700, el: 2400, steps: 4000, kcal: 160), at: today + 2)
+    #expect(events.first == .started(at: today + 2 - 2400))
+    #expect(restored.totals?.distanceMeters == 2700)
+    #expect(restored.totals?.movingSeconds == 2400)
+    #expect(restored.totals?.steps.treadmill == 4000)
+}
+
+@Test func whereTheLastWalkLeftOffCanBeHandedToAFreshTracker() {
+    let ended = trackerAfterTimeout(on: treadmillA)
+    #expect(ended.carryOver != nil)
+    var fresh = WalkTracker()
+    fresh.carryOver = ended.carryOver
+    fresh.treadmillConnected(id: treadmillA, at: t0 + 300)
+    _ = fresh.ingest(reading(speed: 400, dist: 2050, el: 1830, steps: 3080, kcal: 123), at: t0 + 301)
+    #expect(fresh.totals?.distanceMeters == 50)
+    // Once a walk starts, there is nothing left to carry over.
+    #expect(fresh.carryOver == nil)
 }

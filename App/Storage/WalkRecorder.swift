@@ -17,8 +17,6 @@ final class WalkRecorder {
     private let now: () -> Date
     private var lastSave: Date?
     private var activeWalk: Walk?
-    /// The tracker state last written while no walk was in progress, so it isn't rewritten when nothing changed.
-    private var savedBetweenWalks: WalkTrackerState?
 
     /// - Parameter now: The clock used to space out saves. Tests replace it.
     init(context: ModelContext, now: @escaping () -> Date = Date.init) {
@@ -32,12 +30,9 @@ final class WalkRecorder {
     /// Where the walk database was kept before the app was renamed Strider.
     static let oldStoreFolder = URL.applicationSupportDirectory.appending(path: "TreadmillController", directoryHint: .isDirectory)
 
-    /// Every kind of record kept in the walk database.
-    static let schema = Schema([Walk.self, WalkSampleRecord.self, TrackerBetweenWalks.self])
-
     /// Makes the walk database, in memory for tests or at the usual place on disk.
     static func makeContainer(inMemory: Bool) -> ModelContainer {
-        let schema = Self.schema
+        let schema = Schema([Walk.self, WalkSampleRecord.self])
         do {
             if inMemory {
                 return try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
@@ -49,26 +44,16 @@ final class WalkRecorder {
         }
     }
 
-    /// The tracker to use after the app starts: the saved one if a walk was in progress, otherwise
-    /// the one saved between walks, otherwise a new one.
+    /// The tracker to use after the app starts: the saved one if a walk was in progress, otherwise a new one.
     ///
     /// A restored tracker is marked awake with both devices disconnected, and nothing else about it changes.
     func restoreTracker() -> WalkTracker {
-        guard let walk = fetchActiveWalk() else { return restoreTrackerBetweenWalks() }
+        guard let walk = fetchActiveWalk() else { return WalkTracker() }
         guard let data = walk.trackerState,
               let state = try? JSONDecoder().decode(WalkTrackerState.self, from: data) else {
             abandon(walk)
             return WalkTracker()
         }
-        var tracker = WalkTracker(state: state)
-        tracker.restoredAfterRelaunch(at: now())
-        return tracker
-    }
-
-    /// The tracker saved while no walk was in progress, or a new one if there is none or it can't be read.
-    private func restoreTrackerBetweenWalks() -> WalkTracker {
-        guard let data = fetchBetweenWalks()?.trackerState,
-              let state = try? JSONDecoder().decode(WalkTrackerState.self, from: data) else { return WalkTracker() }
         var tracker = WalkTracker(state: state)
         tracker.restoredAfterRelaunch(at: now())
         return tracker
@@ -104,8 +89,6 @@ final class WalkRecorder {
             } catch {
                 Self.log.error("Could not encode the tracker state; keeping the previous one: \(error)")
             }
-        } else if !tracker.isActive {
-            keepBetweenWalks(tracker.state)
         }
         saveIfDue(force: mustSave)
     }
@@ -150,30 +133,6 @@ final class WalkRecorder {
             walk.trackerState = nil
         }
         saveIfDue(force: true)
-    }
-
-    /// Writes the tracker's state while no walk is in progress, if it changed.
-    private func keepBetweenWalks(_ state: WalkTrackerState) {
-        guard state != savedBetweenWalks else { return }
-        let data: Data
-        do {
-            data = try JSONEncoder().encode(state)
-        } catch {
-            Self.log.error("Could not encode the tracker state between walks: \(error)")
-            return
-        }
-        if let saved = fetchBetweenWalks() {
-            saved.trackerState = data
-        } else {
-            context.insert(TrackerBetweenWalks(trackerState: data))
-        }
-        savedBetweenWalks = state
-    }
-
-    private func fetchBetweenWalks() -> TrackerBetweenWalks? {
-        var query = FetchDescriptor<TrackerBetweenWalks>()
-        query.fetchLimit = 1
-        return try? context.fetch(query).first
     }
 
     private func fetchActiveWalk() -> Walk? {
