@@ -68,6 +68,7 @@ struct StriderApp: App {
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
         let mainWindow = MainWindowModel()
+        mainWindow.stopFindingWhenSettingsGoesAway(for: state)
         let statusItemMenu = StatusItemMenu(mainWindow: mainWindow)
         if !isHostingTests {
             state.connectShortcuts()
