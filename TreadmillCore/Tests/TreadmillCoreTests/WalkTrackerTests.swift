@@ -661,7 +661,7 @@ private let treadmillA = UUID(uuidString: "5CD1D151-08EE-4E17-B5C8-F16B94E5E814"
 private let treadmillB = UUID(uuidString: "4BB93413-5642-4E20-9C2B-D0A4906B653B")!
 
 /// A tracker whose walk on `treadmill` ended after 2 minutes disconnected, at `t0 + 121`,
-/// with the treadmill at 2,000 m and 30 minutes.
+/// with the treadmill last heard at `t0`, at 2,000 m and 30 minutes.
 private func trackerAfterTimeout(on treadmill: UUID?) -> WalkTracker {
     var tracker = WalkTracker()
     tracker.treadmillConnected(id: treadmill, at: t0 - 1)
@@ -673,18 +673,52 @@ private func trackerAfterTimeout(on treadmill: UUID?) -> WalkTracker {
 
 @Test func sameTreadmillWithinAnHourCountsOnlyTheNewPart() {
     var tracker = trackerAfterTimeout(on: treadmillA)
-    tracker.treadmillConnected(id: treadmillA, at: t0 + 121 + 3599)
-    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 121 + 3600)
+    tracker.treadmillConnected(id: treadmillA, at: t0 + 3599)
+    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 3600)
     #expect(tracker.totals?.distanceMeters == 100)
     #expect(tracker.totals?.movingSeconds == 60)
 }
 
 @Test func countersFromMoreThanAnHourAgoAreNotUsed() {
     var tracker = trackerAfterTimeout(on: treadmillA)
-    tracker.treadmillConnected(id: treadmillA, at: t0 + 121 + 3600)
-    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 121 + 3601)
+    // The hour counts from the last reading, not from when the walk ended 2 minutes later.
+    tracker.treadmillConnected(id: treadmillA, at: t0 + 3600)
+    _ = tracker.ingest(reading(speed: 400, dist: 2100, el: 1860, steps: 3150, kcal: 126), at: t0 + 3601)
     #expect(tracker.totals?.distanceMeters == 2100)
     #expect(tracker.totals?.movingSeconds == 1860)
+}
+
+/// A tracker whose walk ended at `t0 + 2`, when the belt came to rest after a stop, with the
+/// treadmill keeping its counters at 1,000 m and 10 minutes.
+private func trackerAfterStop() -> WalkTracker {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 2)
+    #expect(tracker.isActive == false)
+    return tracker
+}
+
+@Test func readingsFromTheSameSessionKeepWhereTheLastWalkLeftOff() {
+    var tracker = trackerAfterStop()
+    // The treadmill stays connected for two hours, sending a reading with the belt still every minute.
+    for minute in 1...120 {
+        _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 2 + TimeInterval(minute * 60))
+    }
+    _ = tracker.ingest(reading(speed: 400, dist: 1020, el: 615, steps: 930), at: t0 + 2 + 7201)
+    #expect(tracker.totals?.distanceMeters == 20)
+    #expect(tracker.totals?.movingSeconds == 15)
+}
+
+@Test func whereTheLastWalkLeftOffChangesOnlyEveryFewMinutes() {
+    var tracker = trackerAfterStop()
+    let ended = tracker.carryOver
+    #expect(ended?.lastHeardAt == t0 + 2)
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 3)
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 2 + 299)
+    #expect(tracker.carryOver == ended)
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 2 + 300)
+    #expect(tracker.carryOver?.lastHeardAt == t0 + 2 + 300)
+    #expect(tracker.carryOver?.counters == ended?.counters)
 }
 
 @Test func countersFromAnotherTreadmillAreNotUsed() {

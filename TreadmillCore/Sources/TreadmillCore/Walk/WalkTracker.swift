@@ -22,13 +22,17 @@ public struct WalkTracker: Sendable {
     static let disconnectTimeout: TimeInterval = 120
     /// The longest wait, after the treadmill says it stopped, for a reading that shows the belt still.
     static let stoppingTimeout: TimeInterval = 15
-    /// How long after a walk ends a new walk on the same treadmill may count only what's new since then.
+    /// How long the app can go without hearing a treadmill session before a new walk on it counts in
+    /// full, rather than only what's new since the last walk.
     ///
     /// A treadmill session carries on past the end of a walk only when the Mac lost touch with a
-    /// treadmill that kept running, or when a treadmill keeps its counters after a stop. Both come
-    /// back within minutes. After longer, a reading that is higher than where the last walk left off
-    /// is more likely a new session that the app only heard partway through, and it counts in full.
+    /// treadmill that kept running, or when a treadmill keeps its counters after a stop. Out of touch
+    /// for longer than this, a reading that is higher than where the last walk left off is more
+    /// likely a new session that the app only heard partway through, and it counts in full.
     static let carryOverWindow: TimeInterval = 60 * 60
+    /// How often readings between walks that show the same session bring `SessionCarryOver.lastHeardAt`
+    /// up to date. Not every reading, so the app doesn't save it every second.
+    static let carryOverRefreshInterval: TimeInterval = 5 * 60
 
     public init(state: WalkTrackerState = .init()) {
         self.state = state
@@ -231,16 +235,17 @@ public struct WalkTracker: Sendable {
         guard let walk = state.walk else { return [] }
         state.walk = nil
         state.pendingCounterDrop = nil
-        state.carryOver = SessionCarryOver(counters: walk.current, walkEndedAt: now, treadmillID: state.treadmillID)
+        state.carryOver = SessionCarryOver(counters: walk.current, lastHeardAt: walk.lastReadingAt, treadmillID: state.treadmillID)
         return [.ended(Self.totals(of: walk))]
     }
 
     /// Starts a walk from a reading if the reading shows any walking, returning its start time.
     ///
     /// If the last walk ended without the counters going lower (after a disconnect or a stop), on
-    /// the same treadmill, less than an hour ago, and this reading's distance and time are at or
-    /// above where that walk left off, the treadmill session carried on, so only the difference
-    /// counts toward the new walk. Distance and time are the same rule that decides when counters
+    /// the same treadmill, the app last heard that session less than an hour ago, and this reading's
+    /// distance and time are at or above where that walk left off, the treadmill session carried on,
+    /// so only the difference counts toward the new walk. A reading like that which doesn't start a
+    /// walk counts as hearing the session. Distance and time are the same rule that decides when counters
     /// have gone lower. Calories or steps that read a little lower than before count as no change,
     /// so the new walk never starts below zero.
     private mutating func startWalk(with reading: TreadmillReading, at now: Date) -> Date? {
@@ -248,10 +253,13 @@ public struct WalkTracker: Sendable {
         if let previous = state.carryOver {
             let incoming = Self.counters(from: reading, carryingSteps: previous.counters.steps)
             if incoming.isBelow(previous.counters) || previous.treadmillID != state.treadmillID
-                || now.timeIntervalSince(previous.walkEndedAt) > Self.carryOverWindow {
+                || now.timeIntervalSince(previous.lastHeardAt) > Self.carryOverWindow {
                 state.carryOver = nil
             } else {
                 baseline = previous.counters.lowest(with: incoming)
+                if now.timeIntervalSince(previous.lastHeardAt) >= Self.carryOverRefreshInterval {
+                    state.carryOver?.lastHeardAt = now
+                }
             }
         }
         let current = Self.counters(from: reading, carryingSteps: baseline.steps)

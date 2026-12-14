@@ -135,8 +135,9 @@ struct ActiveWalk: Codable, Equatable, Sendable {
 public struct SessionCarryOver: Codable, Equatable, Sendable {
     /// The treadmill's counters at the walk's last reading.
     var counters: Counters
-    /// When the walk ended.
-    var walkEndedAt: Date
+    /// When the app last heard this treadmill session: the walk's last reading, or a later reading
+    /// between walks that showed the same session. Brought up to date at most every 5 minutes.
+    var lastHeardAt: Date
     /// The treadmill the counters came from, if the app said which.
     var treadmillID: UUID?
 }
