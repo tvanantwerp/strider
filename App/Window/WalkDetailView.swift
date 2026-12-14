@@ -1,7 +1,7 @@
 import SwiftUI
 import TreadmillCore
 
-/// Everything about one saved walk: distance with Copy, both step counts, heart rate, calories,
+/// Everything about one saved walk: distance with Copy, the step counts it has, heart rate, calories,
 /// average speed, and a chart of speed and heart rate.
 struct WalkDetailView: View {
     let walk: Walk
@@ -42,19 +42,25 @@ struct WalkDetailView: View {
                             distanceMeters: row.distanceMeters, movingSeconds: row.movingSeconds, units: units))
                         StatCell("Calories", "\(row.kilocalories) kcal")
                     }
-                    GridRow {
-                        StatCell(name: "Steps") {
-                            HStack(spacing: 4) {
-                                Text(WalkFormat.steps(row.shownSteps))
-                                if row.stepsDisagreed {
-                                    Text("⚠︎")
-                                        .foregroundStyle(.orange)
-                                        .help("The strap and the treadmill counted steps more than 10% apart, so this is the treadmill's count.")
+                    if let shown = row.steps.shown {
+                        GridRow {
+                            StatCell(name: "Steps") {
+                                HStack(spacing: 4) {
+                                    Text(WalkFormat.steps(shown))
+                                    if row.steps.showsWarning {
+                                        Text("⚠︎")
+                                            .foregroundStyle(.orange)
+                                            .help("The strap and the treadmill counted steps more than 10% apart, so this is the treadmill's count.")
+                                    }
                                 }
                             }
+                            if let treadmill = row.steps.treadmill {
+                                StatCell("Treadmill steps", WalkFormat.steps(treadmill))
+                            }
+                            if let strap = row.steps.strap {
+                                StatCell("Strap steps", WalkFormat.steps(strap))
+                            }
                         }
-                        StatCell("Treadmill steps", WalkFormat.steps(row.treadmillSteps))
-                        StatCell("Strap steps", row.strapSteps.map(WalkFormat.steps) ?? "—")
                     }
                     GridRow {
                         StatCell(name: "Average heart rate") { HeartRateText(bpm: row.averageHeartRate) }

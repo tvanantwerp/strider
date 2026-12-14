@@ -85,7 +85,7 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 **What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
-**Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark.
+**Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark. Many treadmills and straps don't count steps. When only one of them does, the app shows that count. When neither does, steps are left out of the screens, and the step columns in the CSV export are left empty.
 
 **The main window.** Choose **Show More…** in the panel to open it. It has three tabs:
 
@@ -115,6 +115,13 @@ More options change what the pretend devices do after a number of seconds, to tr
 - `-simulateOffAfter 60` switches the pretend treadmill off after 60 seconds
 - `-simulateStopAfter 60` stops the pretend treadmill after 60 seconds, as if someone pressed a stop button, and keeps it on and connected with the belt still. Press Start to begin a new walk.
 - `-simulateStrapOffAfter 30` switches the pretend strap off after 30 seconds
+
+The pretend treadmill and strap both count steps, like the WalkingPad MC11 and the Garmin HRM-Pro+. Two more options turn that off, to see how walks look on setups that don't count steps:
+
+- `-simulateTreadmillSteps NO` makes the pretend treadmill send no step counts
+- `-simulateStrapSteps NO` makes the pretend strap send heart rate only, like most straps
+
+Use both to try a walk with no steps at all.
 
 ## Running the tests
 

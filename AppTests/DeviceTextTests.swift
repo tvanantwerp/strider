@@ -42,11 +42,6 @@ private let notConnectedText = "Treadmill not connected. Make sure it's switched
     #expect(SignalStrength.unknown.label == "Signal unknown")
 }
 
-@Test func unnamedDevicesSaySo() {
-    #expect(FoundDevice(id: UUID(), name: nil, signal: .weak).displayName == "Unnamed device")
-    #expect(FoundDevice(id: UUID(), name: "Chest Strap", signal: .weak).displayName == "Chest Strap")
-}
-
 @Test func emptyRowsSayWhatToDo() {
     #expect(DeviceText.rowDetail(kind: .treadmill, saved: nil, connected: false)
         == "No treadmill chosen. Switch it on and click Find…")
@@ -92,4 +87,23 @@ private let notConnectedText = "Treadmill not connected. Make sure it's switched
     #expect(DeviceText.forgetButton == "Forget")
     #expect(DeviceText.chooseButton == "Choose")
     #expect(DeviceText.cancelButton == "Cancel")
+}
+
+@Test func findRowWording() {
+    #expect(DeviceText.inUse == "In use")
+    #expect(DeviceText.chosenAsOther(lookingFor: .heartRateMonitor) == "Your treadmill")
+    #expect(DeviceText.chosenAsOther(lookingFor: .treadmill) == "Your heart rate monitor")
+    #expect(DeviceText.chosenAsOtherHelp(lookingFor: .heartRateMonitor)
+        == "This is already your treadmill, and one device can't be both. To use it here, first Forget it as your treadmill.")
+    #expect(DeviceText.chosenAsOtherHelp(lookingFor: .treadmill)
+        == "This is already your heart rate monitor, and one device can't be both. To use it here, first Forget it as your heart rate monitor.")
+}
+
+@Test func findRowsShowTheNameAndSignalWhenKnown() {
+    let seen = FindRow(id: UUID(), name: "KS-AP-MC11", signal: .fair, status: .available)
+    let notSeen = FindRow(id: UUID(), name: nil, signal: nil, status: .inUse)
+    #expect(seen.displayName == "KS-AP-MC11")
+    #expect(seen.detail == "Fair signal")
+    #expect(notSeen.displayName == "Unnamed device")
+    #expect(notSeen.detail == nil)
 }

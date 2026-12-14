@@ -272,6 +272,23 @@ private func seen(_ events: [LinkEvent]) -> [LinkEvent] {
     #expect(readings.last?.distanceMeters == 0)
 }
 
+@Test @MainActor func simulatedStopAndNoTreadmillStepsWorkTogether() async throws {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, stopAfterSeconds: 30, treadmillSendsSteps: false)
+    var readings: [TreadmillReading] = []
+    var stops = 0
+    link.onEvent = {
+        if case .reading(let r) = $0 { readings.append(r) }
+        if case .treadmillStopped = $0 { stops += 1 }
+    }
+    link.start()
+    for _ in 0..<45 { link.advance() }
+    try await link.send(.startOrResume)
+    for _ in 0..<3 { link.advance() }
+    #expect(stops == 1)
+    #expect(readings.last?.speedHundredthsKmh == 160)
+    #expect(!readings.isEmpty && readings.allSatisfy { $0.steps == nil })
+}
+
 @Test @MainActor func simulatedFindingSwitchesToTheOtherKind() {
     let h = Harness()
     h.link.startFinding(.treadmill)
@@ -297,4 +314,40 @@ private func seen(_ events: [LinkEvent]) -> [LinkEvent] {
     link.startFinding(.treadmill)
     link.advance()
     #expect(events.isEmpty)
+}
+
+// MARK: Pretend devices without step counts
+
+@Test @MainActor func simulatedTreadmillCanSendNoStepCounts() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, treadmillSendsSteps: false)
+    var readings: [TreadmillReading] = []
+    link.onEvent = { if case .reading(let r) = $0 { readings.append(r) } }
+    link.start()
+    for _ in 0..<10 { link.advance() }
+    #expect(readings.count == 10)
+    #expect(readings.allSatisfy { $0.steps == nil })
+}
+
+@Test @MainActor func simulatedStrapCanSendHeartRateOnly() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, strapSendsSteps: false)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    link.setStrapWanted(true)
+    for _ in 0..<10 { link.advance() }
+    #expect(events.filter { if case .heartRate = $0 { true } else { false } }.count == 10)
+    #expect(!events.contains { if case .cadence = $0 { true } else { false } })
+}
+
+@Test @MainActor func simulatedStepCountsAreOnUnlessTurnedOff() {
+    let defaults = UserDefaults(suiteName: "SimulatedLinkTests-\(UUID().uuidString)")!
+    #expect(SimulatedLink.requestedTreadmillSteps(defaults))
+    #expect(SimulatedLink.requestedStrapSteps(defaults))
+    // Launch arguments arrive as text, such as `-simulateTreadmillSteps NO`.
+    defaults.set("NO", forKey: "simulateTreadmillSteps")
+    defaults.set("NO", forKey: "simulateStrapSteps")
+    #expect(!SimulatedLink.requestedTreadmillSteps(defaults))
+    #expect(!SimulatedLink.requestedStrapSteps(defaults))
+    defaults.set("YES", forKey: "simulateTreadmillSteps")
+    #expect(SimulatedLink.requestedTreadmillSteps(defaults))
 }

@@ -74,6 +74,20 @@ enum DeviceText {
     }
 
     static let forgetExplanation = "Strider disconnects from it and stops connecting to it. You can choose it again with Find…"
+
+    /// The mark beside the device already chosen, in the Find list.
+    static let inUse = "In use"
+
+    /// The label beside a device already chosen as the other kind, in the list for choosing `kind`.
+    static func chosenAsOther(lookingFor kind: DeviceKind) -> String {
+        "Your \(kind.other.title.lowercased())"
+    }
+
+    /// The tooltip on a device already chosen as the other kind, saying why it can't be chosen and what to do.
+    static func chosenAsOtherHelp(lookingFor kind: DeviceKind) -> String {
+        let other = kind.other.title.lowercased()
+        return "This is already your \(other), and one device can't be both. To use it here, first Forget it as your \(other)."
+    }
 }
 
 extension DeviceKind {
@@ -98,7 +112,10 @@ extension SignalStrength {
     }
 }
 
-extension FoundDevice {
+extension FindRow {
     /// The device's name, or a stand-in when it doesn't announce one.
     var displayName: String { name ?? "Unnamed device" }
+
+    /// The line under the name: the signal, or nothing when the device hasn't been seen in this search.
+    var detail: String? { signal?.label }
 }

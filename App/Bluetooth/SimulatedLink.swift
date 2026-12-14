@@ -18,6 +18,10 @@ import TreadmillCore
 /// `-simulateStrapOffAfter <seconds>` makes it report no skin contact from that many seconds
 /// after launch, as if the owner took it off.
 ///
+/// Like the MC11 and the Garmin HRM-Pro+, both pretend devices count steps. Most treadmills and
+/// straps don't. `-simulateTreadmillSteps NO` makes the pretend treadmill send no step counts, and
+/// `-simulateStrapSteps NO` makes the pretend strap send heart rate only, with no cadence.
+///
 /// It connects only to the chosen treadmill and heart rate monitor, given when it is made and
 /// changed by `useDevice` and `forgetDevice`. With no treadmill chosen, nothing connects, no
 /// readings arrive and commands fail. Finding reports a short, fixed list of pretend devices
@@ -91,6 +95,21 @@ import TreadmillCore
         return seconds > 0 ? seconds : nil
     }
 
+    /// False when the app was launched with `-simulateTreadmillSteps NO`.
+    static func requestedTreadmillSteps(_ defaults: UserDefaults = .standard) -> Bool {
+        isOn("simulateTreadmillSteps", in: defaults)
+    }
+
+    /// False when the app was launched with `-simulateStrapSteps NO`.
+    static func requestedStrapSteps(_ defaults: UserDefaults = .standard) -> Bool {
+        isOn("simulateStrapSteps", in: defaults)
+    }
+
+    /// The setting's yes or no, or yes when it wasn't given.
+    private static func isOn(_ key: String, in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: key) == nil || defaults.bool(forKey: key)
+    }
+
     var onEvent: ((LinkEvent) -> Void)?
 
     private let tickInterval: Duration?
@@ -98,6 +117,8 @@ import TreadmillCore
     private let offAfterSeconds: Int?
     private let stopAfterSeconds: Int?
     private let strapOffAfterSeconds: Int?
+    private let treadmillSendsSteps: Bool
+    private let strapSendsSteps: Bool
     private var isStarted = false
     /// The treadmill to connect to. Nil means none has been chosen.
     private var treadmillID: UUID?
@@ -130,6 +151,8 @@ import TreadmillCore
     ///   - offAfterSeconds: When set, the pretend treadmill and strap disconnect for good after this many seconds.
     ///   - stopAfterSeconds: When set, the pretend treadmill is stopped by the user after this many seconds, and stays connected.
     ///   - strapOffAfterSeconds: When set, the pretend strap reports no skin contact after this many seconds.
+    ///   - treadmillSendsSteps: When false, the pretend treadmill's readings have no step count.
+    ///   - strapSendsSteps: When false, the pretend strap sends heart rate only, with no cadence.
     ///   - treadmillID: The chosen treadmill, or nil when none is chosen.
     ///   - heartRateMonitorID: The chosen heart rate monitor, or nil when none is chosen.
     init(
@@ -138,6 +161,8 @@ import TreadmillCore
         offAfterSeconds: Int? = nil,
         stopAfterSeconds: Int? = nil,
         strapOffAfterSeconds: Int? = nil,
+        treadmillSendsSteps: Bool = true,
+        strapSendsSteps: Bool = true,
         treadmillID: UUID? = pretendDevices(.treadmill)[0].id,
         heartRateMonitorID: UUID? = pretendDevices(.heartRateMonitor)[0].id
     ) {
@@ -146,6 +171,8 @@ import TreadmillCore
         self.offAfterSeconds = offAfterSeconds
         self.stopAfterSeconds = stopAfterSeconds
         self.strapOffAfterSeconds = strapOffAfterSeconds
+        self.treadmillSendsSteps = treadmillSendsSteps
+        self.strapSendsSteps = strapSendsSteps
         self.treadmillID = treadmillID
         self.heartRateMonitorID = heartRateMonitorID
     }
@@ -316,7 +343,7 @@ import TreadmillCore
         let isWorn = strapOffAfterSeconds.map { secondsSinceStart <= $0 } ?? true
         onEvent?(.sensorContact(isWorn))
         if isWorn { onEvent?(.heartRate(heartRate)) }
-        onEvent?(.cadence(isWorn && speed > 0 ? 49 : 0))
+        if strapSendsSteps { onEvent?(.cadence(isWorn && speed > 0 ? 49 : 0)) }
     }
 
     /// Sets every counter back to zero, as a treadmill does when it starts again after a stop.
@@ -344,7 +371,7 @@ import TreadmillCore
             distanceMeters: Int(exactMeters) / 10 * 10,
             kilocalories: Int(exactKilocalories),
             elapsedSeconds: elapsedSeconds,
-            steps: Int(exactSteps)
+            steps: treadmillSendsSteps ? Int(exactSteps) : nil
         )))
     }
 

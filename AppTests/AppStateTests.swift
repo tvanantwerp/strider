@@ -730,7 +730,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     let h = Harness(); let a = UUID()
     h.state.startFinding(.treadmill)
     h.fake.emit(.deviceSeen(.treadmill, id: a, name: "KS-AP-MC11", rssi: -50))
-    h.state.choose(h.state.foundDevices.devices[0])
+    h.state.choose(h.state.findRows[0])
     #expect(h.settings.treadmill == SavedDevice(id: a, name: "KS-AP-MC11"))
     #expect(h.fake.used == [FakeLink.UsedDevice(kind: .treadmill, id: a)])
     #expect(h.state.finding == nil)
@@ -743,7 +743,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     let h = Harness(treadmill: treadmill); let m = UUID()
     h.state.startFinding(.heartRateMonitor)
     h.fake.emit(.deviceSeen(.heartRateMonitor, id: m, name: nil, rssi: -60))
-    h.state.choose(h.state.foundDevices.devices[0])
+    h.state.choose(h.state.findRows[0])
     #expect(h.settings.heartRateMonitor == SavedDevice(id: m, name: nil))
     #expect(h.settings.treadmill == treadmill)
     #expect(h.fake.used == [FakeLink.UsedDevice(kind: .heartRateMonitor, id: m)])
@@ -755,7 +755,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     let h = Harness(treadmill: SavedDevice(id: a, name: "KS-AP-MC11"))
     h.state.startFinding(.heartRateMonitor)
     h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "KS-AP-MC11", rssi: -50))
-    h.state.choose(h.state.foundDevices.devices[0])
+    h.state.choose(h.state.findRows[0])
     #expect(h.settings.heartRateMonitor == nil)
     #expect(h.fake.used.isEmpty)
     #expect(h.state.finding == nil)
@@ -767,7 +767,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     let h = Harness(heartRateMonitor: SavedDevice(id: a, name: "HRMPro+:123456"))
     h.state.startFinding(.treadmill)
     h.fake.emit(.deviceSeen(.treadmill, id: a, name: "HRMPro+:123456", rssi: -50))
-    h.state.choose(h.state.foundDevices.devices[0])
+    h.state.choose(h.state.findRows[0])
     #expect(h.settings.treadmill == nil)
     #expect(h.fake.used.isEmpty)
     #expect(h.state.finding == nil)
@@ -776,7 +776,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
 
 @Test @MainActor func choosingWhenNotFindingDoesNothing() {
     let h = Harness()
-    h.state.choose(FoundDevice(id: UUID(), name: "KS-AP-MC11", signal: .strong))
+    h.state.choose(FindRow(id: UUID(), name: "KS-AP-MC11", signal: .strong, status: .available))
     #expect(h.settings.treadmill == nil)
     #expect(h.fake.used.isEmpty)
     #expect(h.fake.sent == [])
@@ -788,7 +788,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     let h = Harness(treadmill: saved)
     h.state.startFinding(.treadmill)
     h.fake.emit(.deviceSeen(.treadmill, id: a, name: "KS-AP-MC11", rssi: -50))
-    h.state.choose(h.state.foundDevices.devices[0])
+    h.state.choose(h.state.findRows[0])
     #expect(h.settings.treadmill == saved)
     #expect(h.fake.used.isEmpty)
     #expect(h.state.finding == nil)
@@ -803,4 +803,110 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     h.state.stopFinding()
     #expect(h.fake.stopFindingCount == 1)
     #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func findRowsAreEmptyWhenNotFinding() {
+    let h = Harness(treadmill: SavedDevice(id: UUID(), name: "KS-AP-MC11"))
+    #expect(h.state.findRows.isEmpty)
+}
+
+@Test @MainActor func findRowsPutTheChosenTreadmillFirstEvenWhenNotSeen() {
+    let chosen = UUID(), a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: chosen, name: "KS-AP-MC11"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "Other Treadmill", rssi: -50))
+    #expect(h.state.findRows == [
+        FindRow(id: chosen, name: "KS-AP-MC11", signal: nil, status: .inUse),
+        FindRow(id: a, name: "Other Treadmill", signal: .strong, status: .available),
+    ])
+}
+
+@Test @MainActor func findRowsMarkTheTreadmillInTheMonitorList() {
+    let treadmill = UUID(), monitor = UUID(), strap = UUID()
+    let h = Harness(treadmill: SavedDevice(id: treadmill, name: "KS-AP-MC11"),
+                    heartRateMonitor: SavedDevice(id: monitor, name: "HRMPro+:123456"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: treadmill, name: "KS-AP-MC11", rssi: -50))
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: strap, name: "Chest Strap", rssi: -80))
+    #expect(h.state.findRows.map(\.id) == [monitor, treadmill, strap])
+    #expect(h.state.findRows.map(\.status) == [.inUse, .chosenAsOtherKind, .available])
+}
+
+@Test @MainActor func choosingARowMarkedAsTheOtherKindChangesNothing() {
+    let monitor = UUID()
+    let h = Harness(heartRateMonitor: SavedDevice(id: monitor, name: "HRMPro+:123456"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: monitor, name: "HRMPro+:123456", rssi: -50))
+    let row = h.state.findRows[0]
+    #expect(row.status == .chosenAsOtherKind)
+    #expect(!row.canBeChosen)
+    h.state.choose(row)
+    #expect(h.settings.treadmill == nil)
+    #expect(h.fake.used.isEmpty)
+}
+
+@Test @MainActor func choosingAnotherDeviceMovesTheInUseMark() {
+    let old = UUID(), new = UUID()
+    let h = Harness(treadmill: SavedDevice(id: old, name: "Old"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: new, name: "New", rssi: -50))
+    h.state.choose(h.state.findRows[1])
+    #expect(h.settings.treadmill == SavedDevice(id: new, name: "New"))
+    h.state.startFinding(.treadmill)
+    #expect(h.state.findRows == [FindRow(id: new, name: "New", signal: nil, status: .inUse)])
+}
+
+@Test @MainActor func seeingTheChosenDeviceUnderANewNameSavesTheNewName() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "New Name"))
+    #expect(h.state.findRows.map(\.name) == ["New Name"])
+    #expect(h.fake.used.isEmpty)
+}
+
+@Test @MainActor func seeingTheDeviceChosenAsTheOtherKindUnderANewNameSavesItToo() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "New Name"))
+    #expect(h.settings.heartRateMonitor == nil)
+}
+
+@Test @MainActor func aMissingOrEmptyNameNeverBlanksTheSavedOne() {
+    let a = UUID()
+    let h = Harness(heartRateMonitor: SavedDevice(id: a, name: "HRMPro+:123456"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: nil, rssi: -50))
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "", rssi: -50))
+    #expect(h.settings.heartRateMonitor == SavedDevice(id: a, name: "HRMPro+:123456"))
+}
+
+@Test @MainActor func aSightingWhenNotFindingNeverRenamesTheSavedDevice() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "Old Name"))
+}
+
+@Test @MainActor func leavingSettingsStopsTheSearchThroughTheAppsWiring() {
+    let h = Harness(); let model = MainWindowModel()
+    model.stopFindingWhenSettingsGoesAway(for: h.state)
+    model.tab = .settings
+    h.state.startFinding(.treadmill)
+    model.show(.now)
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
+}
+
+@Test @MainActor func closingTheWindowStopsTheSearchThroughTheAppsWiring() {
+    let h = Harness(); let model = MainWindowModel()
+    model.stopFindingWhenSettingsGoesAway(for: h.state)
+    model.tab = .settings
+    h.state.startFinding(.heartRateMonitor)
+    model.windowDidClose()
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
 }

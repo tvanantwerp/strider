@@ -53,13 +53,16 @@ extension WalkFormat {
 
     /// The small line on a History card, such as `1:14 PM · 1 h 58 min · 11,760 steps · ♥ 96`.
     ///
-    /// The steps get a ⚠︎ when the strap and treadmill disagreed, and the heart rate is left out when there is none.
+    /// The steps get a ⚠︎ when the strap and treadmill disagreed. Steps are left out when nothing counted
+    /// them, and the heart rate is left out when there is none.
     public static func walkSummary(_ walk: WalkRow, timeZone: TimeZone) -> String {
         var parts = [
             timeOfDay(walk.startedAt, timeZone: timeZone),
             duration(seconds: walk.movingSeconds),
-            "\(steps(walk.shownSteps)) steps" + (walk.stepsDisagreed ? " ⚠︎" : ""),
         ]
+        if let shown = walk.steps.shown {
+            parts.append("\(steps(shown)) steps" + (walk.steps.showsWarning ? " ⚠︎" : ""))
+        }
         if let heartRate = walk.averageHeartRate {
             parts.append("♥ \(heartRate)")
         }

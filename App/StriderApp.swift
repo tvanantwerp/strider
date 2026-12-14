@@ -45,6 +45,8 @@ struct StriderApp: App {
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
                 stopAfterSeconds: SimulatedLink.requestedStopAfterSeconds,
                 strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
+                treadmillSendsSteps: SimulatedLink.requestedTreadmillSteps(),
+                strapSendsSteps: SimulatedLink.requestedStrapSteps(),
                 treadmillID: settings.treadmill?.id,
                 heartRateMonitorID: settings.heartRateMonitor?.id
             )
@@ -68,6 +70,7 @@ struct StriderApp: App {
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
         let mainWindow = MainWindowModel()
+        mainWindow.stopFindingWhenSettingsGoesAway(for: state)
         let statusItemMenu = StatusItemMenu(mainWindow: mainWindow)
         if !isHostingTests {
             state.connectShortcuts()
