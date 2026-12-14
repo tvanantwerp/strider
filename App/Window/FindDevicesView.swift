@@ -4,6 +4,8 @@ import TreadmillCore
 /// The sheet for choosing a treadmill or heart rate monitor from the ones nearby.
 ///
 /// Choosing here is the only way a device gets connected. Seeing a device in the list never connects to it.
+/// The device already chosen is listed first and marked In use. A device already chosen as the other kind
+/// is greyed out and can't be chosen.
 struct FindDevicesView: View {
     let state: AppState
     let kind: DeviceKind
@@ -23,20 +25,31 @@ struct FindDevicesView: View {
                     Text(DeviceText.looking)
                 }
             }
-            List(state.foundDevices.devices) { device in
+            List(state.findRows) { row in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(device.displayName)
-                        Text(device.signal.label)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Text(row.displayName)
+                        if let detail = row.detail {
+                            Text(detail)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
-                    Button(DeviceText.chooseButton) {
-                        state.choose(device)
-                        dismiss()
+                    switch row.status {
+                    case .inUse:
+                        Label(DeviceText.inUse, systemImage: "checkmark")
+                    case .chosenAsOtherKind:
+                        Text(DeviceText.chosenAsOther(lookingFor: kind))
+                    case .available:
+                        Button(DeviceText.chooseButton) {
+                            state.choose(row)
+                            dismiss()
+                        }
                     }
                 }
+                .foregroundStyle(row.status == .chosenAsOtherKind ? .secondary : .primary)
+                .help(row.status == .chosenAsOtherKind ? DeviceText.chosenAsOtherHelp(lookingFor: kind) : "")
             }
             HStack {
                 Spacer()

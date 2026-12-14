@@ -171,17 +171,28 @@ enum BeltState: Equatable, Sendable {
         link.stopFinding()
     }
 
+    /// The rows of the Find list, or none when not looking.
+    ///
+    /// The device already chosen as the kind being looked for comes first, even when it isn't seen.
+    /// The device chosen as the other kind is marked so it can't be chosen. See `FoundDeviceList.rows`.
+    var findRows: [FindRow] {
+        guard let kind = finding else { return [] }
+        let chosen = settings[device: kind]
+        return foundDevices.rows(chosenID: chosen?.id, chosenName: chosen?.name, otherKindID: settings[device: kind.other]?.id)
+    }
+
     /// Chooses a device from the list for the kind being looked for, then stops looking.
     ///
     /// Does nothing if not looking. Choosing the device that is already chosen leaves it connected as it is.
     /// A device already chosen as the other kind is refused, because one device can't be both.
+    /// The Find list shows both cases, so the owner can see why before trying.
     /// The link is told before looking stops, because it still holds the seen device until then.
-    func choose(_ device: FoundDevice) {
+    func choose(_ row: FindRow) {
         guard let kind = finding else { return }
-        let otherKind: DeviceKind = kind == .treadmill ? .heartRateMonitor : .treadmill
-        if settings[device: kind]?.id != device.id, settings[device: otherKind]?.id != device.id {
-            settings[device: kind] = SavedDevice(id: device.id, name: device.name)
-            link.useDevice(kind, id: device.id)
+        let status = FindRow.status(of: row.id, chosenID: settings[device: kind]?.id, otherKindID: settings[device: kind.other]?.id)
+        if status == .available {
+            settings[device: kind] = SavedDevice(id: row.id, name: row.name)
+            link.useDevice(kind, id: row.id)
         }
         stopFinding()
     }

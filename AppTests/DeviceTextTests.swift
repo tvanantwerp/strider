@@ -93,3 +93,22 @@ private let notConnectedText = "Treadmill not connected. Make sure it's switched
     #expect(DeviceText.chooseButton == "Choose")
     #expect(DeviceText.cancelButton == "Cancel")
 }
+
+@Test func findRowWording() {
+    #expect(DeviceText.inUse == "In use")
+    #expect(DeviceText.chosenAsOther(lookingFor: .heartRateMonitor) == "Your treadmill")
+    #expect(DeviceText.chosenAsOther(lookingFor: .treadmill) == "Your heart rate monitor")
+    #expect(DeviceText.chosenAsOtherHelp(lookingFor: .heartRateMonitor)
+        == "This is already your treadmill. One device can't be both your treadmill and your heart rate monitor.")
+    #expect(DeviceText.chosenAsOtherHelp(lookingFor: .treadmill)
+        == "This is already your heart rate monitor. One device can't be both your treadmill and your heart rate monitor.")
+}
+
+@Test func findRowsShowTheNameAndSignalWhenKnown() {
+    let seen = FindRow(id: UUID(), name: "KS-AP-MC11", signal: .fair, status: .available)
+    let notSeen = FindRow(id: UUID(), name: nil, signal: nil, status: .inUse)
+    #expect(seen.displayName == "KS-AP-MC11")
+    #expect(seen.detail == "Fair signal")
+    #expect(notSeen.displayName == "Unnamed device")
+    #expect(notSeen.detail == nil)
+}
