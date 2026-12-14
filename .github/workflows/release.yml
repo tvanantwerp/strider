@@ -57,6 +57,10 @@ jobs:
           rm "$RUNNER_TEMP/signing.p12"
           # Lets codesign use the key without a password prompt that nobody is there to answer.
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          # On GitHub's machines, codesign couldn't find the certificate while its keychain was off the list
+          # macOS searches, even when told which keychain to use.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$keychain"
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
       - name: Build the DMG
