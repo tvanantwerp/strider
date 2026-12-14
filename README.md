@@ -83,13 +83,7 @@ The treadmill only accepts one Bluetooth connection at a time, so close KingSmit
 
 After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's doing, not the app's.
 
-**What counts as one walk.** A walk ends when you switch the treadmill off. Pausing is just a break, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
-
-A walk also ends if:
-
-- the belt has stood still for 30 minutes while the treadmill is still on, so a lunch break isn't counted as part of the morning's walk. Time your Mac spends asleep doesn't count toward the 30 minutes. If you start walking again, the app starts a new walk, counting only the new distance.
-- the treadmill says it was stopped or reset. The WalkingPad MC11 has no stop button, so this is for other treadmills.
-- the treadmill's own counters go back to zero, because it has started a new session.
+**What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
 **Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark.
 
