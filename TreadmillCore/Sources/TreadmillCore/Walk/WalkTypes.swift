@@ -102,10 +102,10 @@ struct Counters: Codable, Equatable, Sendable {
 /// Everything about the walk in progress.
 struct ActiveWalk: Codable, Equatable, Sendable {
     var startedAt: Date
-    /// Totals from stretches that ended with a counter reset.
+    /// Added to `current` to give the walk's totals.
     ///
-    /// Starts negative when the walk began in a treadmill session that an earlier,
-    /// timed-out walk already counted, so that the earlier part isn't counted twice.
+    /// Negative when the walk began in a treadmill session that an earlier walk
+    /// already counted, so that the earlier part isn't counted twice. Otherwise zero.
     var completed = Counters()
     /// The treadmill's counters at the latest reading of the current stretch.
     var current: Counters
@@ -116,6 +116,35 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     var heartRateSum = 0
     var heartRateCount = 0
     var maxHeartRate: Int?
+}
+
+/// Counts seconds while the Mac is awake, and stands still while it sleeps.
+struct AwakeClock: Codable, Equatable, Sendable {
+    /// Awake seconds counted before the current awake period began.
+    var countedSeconds: TimeInterval = 0
+    /// When the current awake period began. Nil while the Mac sleeps.
+    var awakeSince: Date?
+
+    /// A clock at zero that counts from `now`, or from when the Mac next wakes if it is asleep.
+    init(startingAt now: Date, macIsAsleep: Bool) {
+        awakeSince = macIsAsleep ? nil : now
+    }
+
+    /// All awake seconds counted up to `now`.
+    func seconds(at now: Date) -> TimeInterval {
+        countedSeconds + max(0, now.timeIntervalSince(awakeSince ?? now))
+    }
+
+    /// Stops counting while the Mac sleeps.
+    mutating func pause(at now: Date) {
+        countedSeconds = seconds(at: now)
+        awakeSince = nil
+    }
+
+    /// Counts again from `now`, once the Mac wakes.
+    mutating func resume(at now: Date) {
+        if awakeSince == nil { awakeSince = now }
+    }
 }
 
 /// A value from the strap and when it arrived.
@@ -138,9 +167,16 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     /// When the current awake, disconnected period began. Nil while asleep or connected.
     var disconnectedAwakeSince: Date?
     var macIsAsleep = false
-    /// The treadmill's counters when the last walk ended by timeout, until the next walk starts
-    /// or a reading shows lower counters.
+    /// The treadmill's counters when the last walk ended without them going lower: after 2 minutes
+    /// disconnected, after a stop, or after a long time with the belt still. Kept until the next
+    /// walk starts or a reading shows lower counters.
     var timedOutCounters: Counters?
+    /// Counts awake seconds the belt has been still while the treadmill is connected, including
+    /// silence since it connected. Nil while the belt is moving or the treadmill is disconnected.
+    var beltStillClock: AwakeClock?
+    /// When the treadmill said it was stopped or reset while the belt was moving. Cleared once
+    /// the belt is seen still or 15 seconds pass. No new walk can start until then.
+    var stopRequestedAt: Date?
 
     public init() {}
 }

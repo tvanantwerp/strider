@@ -43,23 +43,26 @@ private func activeTracker() -> WalkTracker {
     #expect(tracker.isBeltMoving == false)
 }
 
-@Test func counterResetDuringBreakAddsStretch() {
+@Test func counterDropWhileConnectedEndsTheWalk() {
     var tracker = WalkTracker()
-    var events: [WalkEvent] = []
-    events += tracker.ingest(reading(speed: 400, dist: 1000, el: 600, steps: 1500, kcal: 70), at: t0)
-    events += tracker.ingest(reading(speed: 0, dist: 0, el: 0, steps: 0, kcal: 0), at: t0 + 1)
-    events += tracker.ingest(reading(speed: 400, dist: 200, el: 120, steps: 300, kcal: 14), at: t0 + 60)
-    #expect(tracker.totals?.distanceMeters == 1200)
-    #expect(tracker.totals?.movingSeconds == 720)
-    #expect(tracker.totals?.kilocalories == 84)
-    #expect(tracker.totals?.steps.treadmill == 1800)
-    #expect(endedCount(events) == 0)
-    if case .sample(let last) = events.last {
-        #expect(last.distanceMeters == 1200)
-        #expect(last.treadmillSteps == 1800)
+    _ = tracker.ingest(reading(speed: 400, dist: 1000, el: 600, steps: 1500, kcal: 70), at: t0)
+    let dropped = tracker.ingest(reading(speed: 0, dist: 0, el: 0, steps: 0, kcal: 0), at: t0 + 1)
+    #expect(dropped.count == 1)
+    if case .ended(let old)? = dropped.first {
+        #expect(old.distanceMeters == 1000)
+        #expect(old.movingSeconds == 600)
+        #expect(old.kilocalories == 70)
+        #expect(old.steps.treadmill == 1500)
     } else {
-        Issue.record("last event should be a sample")
+        Issue.record("the walk should have ended")
     }
+    #expect(tracker.isActive == false)
+    let next = tracker.ingest(reading(speed: 400, dist: 200, el: 120, steps: 300, kcal: 14), at: t0 + 60)
+    #expect(next.first == .started(at: t0 + 60 - 120))
+    #expect(tracker.totals?.distanceMeters == 200)
+    #expect(tracker.totals?.movingSeconds == 120)
+    #expect(tracker.totals?.kilocalories == 14)
+    #expect(tracker.totals?.steps.treadmill == 300)
 }
 
 @Test func shortDisconnectKeepsWalk() {
@@ -373,14 +376,20 @@ private func saveAndRestore(_ tracker: WalkTracker) throws -> WalkTracker {
     #expect(tracker.totals?.kilocalories == 8)
     #expect(tracker.totals?.steps.treadmill == 200)
     #expect(tracker.totals?.startedAt == t0 + 400)
-    // A later counter reset still adds on top of the new part only.
+    // A later counter drop ends the new walk with only the new part.
     _ = tracker.ingest(reading(speed: 400, dist: 1160, el: 701, steps: 1102, kcal: 58), at: t0 + 501)
-    _ = tracker.ingest(reading(speed: 0, dist: 0, el: 0, steps: 0), at: t0 + 502)
+    let dropped = tracker.ingest(reading(speed: 0, dist: 0, el: 0, steps: 0), at: t0 + 502)
+    if case .ended(let totals)? = dropped.first {
+        #expect(totals.distanceMeters == 160)
+        #expect(totals.movingSeconds == 101)
+        #expect(totals.steps.treadmill == 202)
+        #expect(totals.kilocalories == 8)
+    } else {
+        Issue.record("the walk should have ended")
+    }
     _ = tracker.ingest(reading(speed: 400, dist: 40, el: 30, steps: 50, kcal: 2), at: t0 + 600)
-    #expect(tracker.totals?.distanceMeters == 200)
-    #expect(tracker.totals?.movingSeconds == 131)
-    #expect(tracker.totals?.steps.treadmill == 252)
-    #expect(tracker.totals?.kilocalories == 10)
+    #expect(tracker.totals?.distanceMeters == 40)
+    #expect(tracker.totals?.movingSeconds == 30)
 }
 
 @Test func walkAfterTimeoutWithLowerCountersStartsFresh() {
@@ -420,4 +429,235 @@ private func saveAndRestore(_ tracker: WalkTracker) throws -> WalkTracker {
     _ = tracker.tick(now: t0 + 126)
     #expect(tracker.isActive == false)
     #expect(tracker.isBeltMoving == false)
+}
+
+// MARK: Stops, resets and long breaks while the treadmill stays connected
+
+@Test func stopEndsTheWalkOnceTheBeltIsStill() {
+    var tracker = activeTracker()
+    #expect(tracker.treadmillStopped(at: t0 + 1) == [])
+    #expect(tracker.isActive)
+    // The belt takes a few seconds to slow down. Those readings still count.
+    let slowing = tracker.ingest(reading(speed: 200, dist: 1003, el: 601, steps: 903), at: t0 + 2)
+    #expect(endedCount(slowing) == 0)
+    let still = tracker.ingest(reading(speed: 0, dist: 1005, el: 602, steps: 905), at: t0 + 3)
+    #expect(still.count == 1)
+    if case .ended(let totals)? = still.first {
+        #expect(totals.distanceMeters == 1005)
+        #expect(totals.movingSeconds == 602)
+        #expect(totals.startedAt == t0 - 600)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    #expect(tracker.isActive == false)
+    // A treadmill that stays on keeps sending the same counters with the belt still.
+    #expect(tracker.ingest(reading(speed: 0, dist: 1005, el: 602, steps: 905), at: t0 + 4) == [])
+    #expect(tracker.isActive == false)
+}
+
+@Test func stopWhileTheBeltIsStillEndsTheWalkAtOnce() {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 5)
+    let events = tracker.treadmillStopped(at: t0 + 6)
+    #expect(events.count == 1)
+    #expect(endedCount(events) == 1)
+    #expect(tracker.isActive == false)
+}
+
+@Test func stopEndsTheWalk15SecondsLaterIfTheBeltNeverShowsStill() {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    _ = tracker.ingest(reading(speed: 300, dist: 1002, el: 601, steps: 902), at: t0 + 2)
+    #expect(tracker.tick(now: t0 + 15) == [])
+    let events = tracker.tick(now: t0 + 16)
+    #expect(events.count == 1)
+    if case .ended(let totals)? = events.first {
+        #expect(totals.distanceMeters == 1002)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    #expect(tracker.isActive == false)
+}
+
+@Test func repeatedStopMessagesDoNotPutOffTheEnd() {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    _ = tracker.treadmillStopped(at: t0 + 10)
+    #expect(endedCount(tracker.tick(now: t0 + 16)) == 1)
+}
+
+@Test func beltSlowingAfterAStopDoesNotStartAnotherWalk() {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    // This treadmill clears its counters the moment it stops, while the belt is still slowing.
+    let cleared = tracker.ingest(reading(speed: 300, dist: 0, el: 0, steps: 0), at: t0 + 2)
+    #expect(cleared.count == 1)
+    if case .ended(let totals)? = cleared.first {
+        #expect(totals.distanceMeters == 1000)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    #expect(tracker.ingest(reading(speed: 100, dist: 0, el: 0, steps: 0), at: t0 + 3) == [])
+    #expect(tracker.ingest(reading(speed: 0, dist: 0, el: 0, steps: 0), at: t0 + 4) == [])
+    #expect(tracker.isActive == false)
+    // Starting the belt again later is a new walk.
+    let next = tracker.ingest(reading(speed: 400, dist: 5, el: 3, steps: 6), at: t0 + 100)
+    #expect(next.first == .started(at: t0 + 97))
+    #expect(tracker.totals?.distanceMeters == 5)
+}
+
+@Test func walkAfterAStopCountsOnlyTheNewPart() {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 2)
+    #expect(tracker.isActive == false)
+    // This treadmill's counters carry on when the belt starts again.
+    let events = tracker.ingest(reading(speed: 400, dist: 1020, el: 615, steps: 930), at: t0 + 300)
+    #expect(events.first == .started(at: t0 + 300 - 15))
+    #expect(tracker.totals?.distanceMeters == 20)
+    #expect(tracker.totals?.movingSeconds == 15)
+    #expect(tracker.totals?.steps.treadmill == 30)
+}
+
+@Test func beltStillFor30MinutesWhileConnectedEndsTheWalk() {
+    var tracker = activeTracker()
+    let stillFrom = t0 + 5
+    // A treadmill that stays on keeps sending readings with the belt still.
+    for i in 0..<60 {
+        _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: stillFrom + Double(i * 10))
+    }
+    #expect(tracker.tick(now: stillFrom + 1799) == [])
+    #expect(tracker.isActive)
+    let events = tracker.tick(now: stillFrom + 1800)
+    #expect(events.count == 1)
+    if case .ended(let totals)? = events.first {
+        #expect(totals.distanceMeters == 1000)
+        #expect(totals.startedAt == t0 - 600)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    #expect(tracker.isActive == false)
+    #expect(tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: stillFrom + 1801) == [])
+    #expect(tracker.tick(now: stillFrom + 9000) == [])
+    #expect(tracker.isActive == false)
+}
+
+@Test func movingAgainRestartsTheStillTime() {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600), at: t0 + 5)
+    _ = tracker.ingest(reading(speed: 400, dist: 1010, el: 606), at: t0 + 1000)
+    _ = tracker.ingest(reading(speed: 0, dist: 1010, el: 606), at: t0 + 1001)
+    #expect(tracker.tick(now: t0 + 5 + 1800) == [])
+    #expect(tracker.tick(now: t0 + 1001 + 1799) == [])
+    #expect(endedCount(tracker.tick(now: t0 + 1001 + 1800)) == 1)
+}
+
+@Test func pauseShorterThan30MinutesKeepsTheWalk() {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 5)
+    // The MC11 sends nothing at all while paused.
+    #expect(tracker.tick(now: t0 + 5 + 1799) == [])
+    let events = tracker.ingest(reading(speed: 160, dist: 1000, el: 601, steps: 901), at: t0 + 5 + 1799)
+    #expect(endedCount(events) == 0)
+    #expect(tracker.totals?.movingSeconds == 601)
+    #expect(tracker.totals?.startedAt == t0 - 600)
+    #expect(tracker.tick(now: t0 + 9000) == [])
+}
+
+@Test func longPauseSplitsTheWalkWithoutLosingOrRepeatingAnything() {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 5)
+    let ended = tracker.tick(now: t0 + 5 + 1800)
+    if case .ended(let totals)? = ended.first {
+        #expect(totals.distanceMeters == 1000)
+        #expect(totals.movingSeconds == 600)
+        #expect(totals.steps.treadmill == 900)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    // Resumed from the panel after a long break: the counters carry on from before.
+    let events = tracker.ingest(reading(speed: 160, dist: 1010, el: 606, steps: 910), at: t0 + 4000)
+    #expect(events.first == .started(at: t0 + 4000 - 6))
+    #expect(tracker.totals?.distanceMeters == 10)
+    #expect(tracker.totals?.movingSeconds == 6)
+    #expect(tracker.totals?.steps.treadmill == 10)
+}
+
+@Test func silenceAfterConnectingCountsAsStill() throws {
+    // When the app connects to a paused MC11, it hears nothing until the belt moves again.
+    var restored = try saveAndRestore(activeTracker())
+    let relaunch = t0 + 5000
+    restored.restoredAfterRelaunch(at: relaunch)
+    restored.treadmillConnected(at: relaunch + 5)
+    #expect(restored.tick(now: relaunch + 5 + 120) == [])
+    #expect(restored.tick(now: relaunch + 5 + 1799) == [])
+    #expect(restored.isActive)
+    #expect(restored.isBeltMoving == false)
+    #expect(endedCount(restored.tick(now: relaunch + 5 + 1800)) == 1)
+}
+
+@Test func reconnectingStopsTheDisconnectTimeout() {
+    var tracker = activeTracker()
+    tracker.treadmillDisconnected(at: t0 + 1)
+    tracker.treadmillConnected(at: t0 + 100)
+    #expect(tracker.tick(now: t0 + 900) == [])
+    #expect(tracker.isActive)
+    // A new disconnect counts its 2 minutes from zero.
+    tracker.treadmillDisconnected(at: t0 + 1000)
+    #expect(tracker.tick(now: t0 + 1119) == [])
+    #expect(endedCount(tracker.tick(now: t0 + 1120)) == 1)
+}
+
+@Test func stillTimeStartsAgainAfterADisconnect() {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600), at: t0 + 5)
+    tracker.treadmillDisconnected(at: t0 + 1000)
+    tracker.treadmillConnected(at: t0 + 1060)
+    #expect(tracker.tick(now: t0 + 1060 + 1799) == [])
+    #expect(endedCount(tracker.tick(now: t0 + 1060 + 1800)) == 1)
+}
+
+@Test func sleepTimeDoesNotCountTowardStillTime() {
+    var tracker = activeTracker()
+    let stillFrom = t0 + 5
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600), at: stillFrom)
+    tracker.macWillSleep(at: stillFrom + 600)
+    tracker.macDidWake(at: stillFrom + 7800)
+    #expect(tracker.tick(now: stillFrom + 7800 + 1199) == [])
+    #expect(endedCount(tracker.tick(now: stillFrom + 7800 + 1200)) == 1)
+}
+
+@Test func stillTimeIsForgottenAfterRelaunch() throws {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600), at: t0 + 5)
+    var restored = try saveAndRestore(tracker)
+    let relaunch = t0 + 1700
+    restored.restoredAfterRelaunch(at: relaunch)
+    restored.treadmillConnected(at: relaunch + 1)
+    #expect(restored.tick(now: relaunch + 1 + 1799) == [])
+    #expect(endedCount(restored.tick(now: relaunch + 1 + 1800)) == 1)
+}
+
+@Test func stopAndStillTimeSurviveCodable() throws {
+    var tracker = activeTracker()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    var restored = try saveAndRestore(tracker)
+    #expect(restored.state == tracker.state)
+    #expect(endedCount(restored.tick(now: t0 + 16)) == 1)
+
+    var still = activeTracker()
+    _ = still.ingest(reading(speed: 0, dist: 1000, el: 600), at: t0 + 5)
+    let restoredStill = try saveAndRestore(still)
+    #expect(restoredStill.state == still.state)
+}
+
+@Test func savedStateFromBeforeStopsAndStillTimeStillLoads() throws {
+    var tracker = activeTracker()
+    _ = tracker.ingest(reading(speed: 0, dist: 1000, el: 600, steps: 900), at: t0 + 5)
+    var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.state)) as? [String: Any])
+    json.removeValue(forKey: "beltStillClock")
+    json.removeValue(forKey: "stopRequestedAt")
+    let older = try JSONSerialization.data(withJSONObject: json)
+    let restored = WalkTracker(state: try JSONDecoder().decode(WalkTrackerState.self, from: older))
+    #expect(restored.totals == tracker.totals)
 }
