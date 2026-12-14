@@ -12,10 +12,14 @@ final class Walk {
     var distanceMeters: Int
     var movingSeconds: Int
     var kilocalories: Int
+    /// The treadmill's step count, or 0 when it didn't count steps. See `treadmillCountedSteps`.
     var treadmillSteps: Int
+    /// The step count to show, or 0 when nothing counted steps.
     var shownSteps: Int
     var strapSteps: Int?
     var stepsDisagreed: Bool
+    /// Whether the treadmill sent a step count during the walk. Nil for walks saved before the app noted it.
+    var treadmillCountedSteps: Bool?
     var averageHeartRate: Int?
     var maxHeartRate: Int?
     /// The walk tracker's saved state, kept only while the walk is active so it can resume after a relaunch.
@@ -40,20 +44,26 @@ final class Walk {
         distanceMeters = totals.distanceMeters
         movingSeconds = totals.movingSeconds
         kilocalories = totals.kilocalories
-        treadmillSteps = totals.steps.treadmill
-        shownSteps = totals.steps.shown
+        treadmillSteps = totals.steps.treadmill ?? 0
+        treadmillCountedSteps = totals.steps.treadmill != nil
+        shownSteps = totals.steps.shown ?? 0
         strapSteps = totals.steps.strap
         stepsDisagreed = totals.steps.disagreed
         averageHeartRate = totals.averageHeartRate
         maxHeartRate = totals.maxHeartRate
     }
 
+    /// The walk's step counts, with nil for any count it doesn't have.
+    var steps: StepSummary {
+        StepSummary(savedShown: shownSteps, treadmill: treadmillSteps, treadmillCounted: treadmillCountedSteps,
+                    strap: strapSteps, disagreed: stepsDisagreed)
+    }
+
     /// The plain-value form used by history grouping and the screens.
     var row: WalkRow {
         WalkRow(
             id: id, startedAt: startedAt, movingSeconds: movingSeconds, distanceMeters: distanceMeters,
-            shownSteps: shownSteps, treadmillSteps: treadmillSteps, strapSteps: strapSteps,
-            stepsDisagreed: stepsDisagreed, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
+            steps: steps, averageHeartRate: averageHeartRate, maxHeartRate: maxHeartRate,
             kilocalories: kilocalories, isInProgress: isActive
         )
     }
@@ -65,6 +75,7 @@ final class WalkSampleRecord {
     var at: Date
     var speedHundredthsKmh: Int
     var distanceMeters: Int
+    /// The treadmill's steps so far, or 0 when it doesn't count steps. Whether it does is kept on the walk.
     var treadmillSteps: Int
     var heartRate: Int?
     var cadence: Int?
@@ -74,16 +85,19 @@ final class WalkSampleRecord {
         at = sample.at
         speedHundredthsKmh = sample.speedHundredthsKmh
         distanceMeters = sample.distanceMeters
-        treadmillSteps = sample.treadmillSteps
+        treadmillSteps = sample.treadmillSteps ?? 0
         heartRate = sample.heartRate
         cadence = sample.cadence
     }
 }
 
 extension WalkSampleRecord {
-    /// The plain-value form used by the charts.
+    /// The plain-value form used by the charts and the export.
+    ///
+    /// The steps are nil when the walk's treadmill didn't count steps.
     var sample: WalkSample {
-        WalkSample(at: at, speedHundredthsKmh: speedHundredthsKmh, distanceMeters: distanceMeters,
-                   treadmillSteps: treadmillSteps, heartRate: heartRate, cadence: cadence)
+        let treadmillCounted = walk.map { $0.steps.treadmill != nil } ?? true
+        return WalkSample(at: at, speedHundredthsKmh: speedHundredthsKmh, distanceMeters: distanceMeters,
+                          treadmillSteps: treadmillCounted ? treadmillSteps : nil, heartRate: heartRate, cadence: cadence)
     }
 }

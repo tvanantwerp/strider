@@ -60,6 +60,9 @@ enum BeltState: Equatable, Sendable {
     /// Totals for the walk in progress, or nil when there is none.
     var totals: WalkTotals? { tracker.totals }
 
+    /// The step count for the panel and the Now tab, or nil to leave steps out. See `StepSummary.liveShown`.
+    var liveSteps: Int? { StepSummary.liveShown(walk: totals?.steps, latestReading: latest) }
+
     var beltState: BeltState {
         guard tracker.isActive else { return .idle }
         if pauseHold != nil { return .paused }

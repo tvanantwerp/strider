@@ -16,9 +16,13 @@ private func date(_ iso: String) -> Date {
 
 private func row(startedAt: String = "2026-12-04T18:14:00Z", seconds: Int = 7089, meters: Int = 7870,
                  steps: Int = 11_760, disagreed: Bool = false, heartRate: Int? = 96) -> WalkRow {
-    WalkRow(id: UUID(), startedAt: date(startedAt), movingSeconds: seconds, distanceMeters: meters,
-            shownSteps: steps, treadmillSteps: steps, strapSteps: nil, stepsDisagreed: disagreed,
-            averageHeartRate: heartRate, maxHeartRate: heartRate, kilocalories: 0)
+    row(steps: StepSummary(shown: steps, treadmill: steps, strap: disagreed ? 9_000 : nil, disagreed: disagreed),
+        heartRate: heartRate)
+}
+
+private func row(steps: StepSummary, heartRate: Int? = 96) -> WalkRow {
+    WalkRow(id: UUID(), startedAt: date("2026-12-04T18:14:00Z"), movingSeconds: 7089, distanceMeters: 7870,
+            steps: steps, averageHeartRate: heartRate, maxHeartRate: heartRate, kilocalories: 0)
 }
 
 @Test func durationShowsHoursAndMinutes() {
@@ -59,6 +63,23 @@ private func row(startedAt: String = "2026-12-04T18:14:00Z", seconds: Int = 7089
 @Test func walkSummaryMarksDisagreeingStepsAndSkipsMissingHeartRate() {
     let summary = WalkFormat.walkSummary(row(disagreed: true, heartRate: nil), timeZone: newYork)
     #expect(summary == "1:14 PM · 1 h 58 min · 11,760 steps ⚠︎")
+}
+
+@Test func walkSummaryLeavesOutStepsWhenNothingCountedThem() {
+    let summary = WalkFormat.walkSummary(row(steps: StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false)),
+                                         timeZone: newYork)
+    #expect(summary == "1:14 PM · 1 h 58 min · ♥ 96")
+}
+
+@Test func walkSummaryShowsTheStrapsStepsWhenOnlyTheStrapCounted() {
+    let summary = WalkFormat.walkSummary(row(steps: StepSummary(shown: 640, treadmill: nil, strap: 640, disagreed: false)),
+                                         timeZone: newYork)
+    #expect(summary == "1:14 PM · 1 h 58 min · 640 steps · ♥ 96")
+}
+
+@Test func walkSummaryMarksStepsOnlyWhenThereAreTwoCountsToCompare() {
+    let oneCount = StepSummary(shown: 11_760, treadmill: 11_760, strap: nil, disagreed: true)
+    #expect(WalkFormat.walkSummary(row(steps: oneCount), timeZone: newYork) == "1:14 PM · 1 h 58 min · 11,760 steps · ♥ 96")
 }
 
 @Test func averageSpeedIsDistanceOverMovingTime() {

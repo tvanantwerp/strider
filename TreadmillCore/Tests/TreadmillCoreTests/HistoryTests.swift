@@ -4,8 +4,8 @@ import Foundation
 
 private func row(_ iso: String, meters: Int) -> WalkRow {
     WalkRow(id: UUID(), startedAt: try! Date(iso, strategy: .iso8601), movingSeconds: 60,
-            distanceMeters: meters, shownSteps: 0, treadmillSteps: 0, strapSteps: nil,
-            stepsDisagreed: false, averageHeartRate: nil, maxHeartRate: nil, kilocalories: 0)
+            distanceMeters: meters, steps: StepSummary(shown: 0, treadmill: 0, strap: nil, disagreed: false),
+            averageHeartRate: nil, maxHeartRate: nil, kilocalories: 0)
 }
 
 @Test func groupsByDayNewestFirst() {
