@@ -33,7 +33,7 @@ import AppKit
         return true
     }
 
-    /// The right-click menu: the main window's three views, Check for Updates…, then Quit.
+    /// The right-click menu: the main window's three views, Check for Updates… (or Install, when a new version is waiting), then Quit.
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
         // Items are enabled or not as set here, rather than by AppKit asking each target.
@@ -42,7 +42,8 @@ import AppKit
         menu.addItem(item("History", tab: .history))
         menu.addItem(item("Settings…", tab: .settings))
         menu.addItem(.separator())
-        let check = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let check = NSMenuItem(title: Updates.menuTitle(waitingVersion: updates.waitingVersion),
+                               action: #selector(checkForUpdates), keyEquivalent: "")
         check.target = self
         check.isEnabled = updates.canCheckNow
         menu.addItem(check)

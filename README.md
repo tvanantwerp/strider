@@ -38,7 +38,7 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 
 Strider has no Dock icon. Look for it in the menu bar.
 
-**Updating.** Strider checks for a new version once a day and asks before installing it. To check now, right-click the menu bar item and choose **Check for Updates…**, or use **Updates** in Settings, where you can also turn off the daily check. Version 1.0 can't update itself, so to get off 1.0, quit Strider and repeat steps 1 to 4 one last time. macOS may ask about Bluetooth once more then.
+**Updating.** Strider checks for a new version once a day. When there is one, a red dot appears on the walking figure in the menu bar, and the panel offers to install it. To check now, right-click the menu bar item and choose **Check for Updates…**, or use **Updates** in Settings, where you can also turn off the daily check. Version 1.0 can't update itself, so to get off 1.0, quit Strider and repeat steps 1 to 4 one last time. macOS may ask about Bluetooth once more then.
 
 ## Build it yourself
 
@@ -114,6 +114,8 @@ Two more options make the pretend devices switch off after a number of seconds, 
 
 - `-simulateOffAfter 60` switches the pretend treadmill off after 60 seconds
 - `-simulateStrapOffAfter 30` switches the pretend strap off after 30 seconds
+
+`-simulateUpdate 1.2` shows the reminder for a new version 1.2: a red dot on the menu bar figure, a line in the panel and an Install item in the right-click menu. A simulated run never updates, so clicking them does nothing.
 
 ## Running the tests
 

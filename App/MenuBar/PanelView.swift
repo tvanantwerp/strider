@@ -3,14 +3,14 @@ import SwiftUI
 import TreadmillCore
 
 /// The panel that opens from the menu bar: the live walk numbers, the speed and start/pause buttons,
-/// and whether the treadmill and strap are connected.
+/// whether the treadmill and strap are connected, and a new version waiting to be installed.
 ///
 /// Every button calls `AppState`. Nothing here talks to the treadmill directly.
 struct PanelView: View {
     let state: AppState
     let settings: AppSettings
     let mainWindow: MainWindowModel
-
+    let updates: Updates
 
     /// The footer's name for the heart rate device.
     static let heartRateLabel = "Heart rate"
@@ -38,6 +38,16 @@ struct PanelView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8)
+            }
+            if let version = updates.waitingVersion {
+                HStack {
+                    Label(Updates.panelText(version: version), systemImage: "arrow.down.circle")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Install…") { updates.checkNow() }
+                }
+                .font(.system(size: 11.5))
+                .padding(.top, 8)
             }
             footer
                 .padding(.top, 10)

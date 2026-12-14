@@ -69,6 +69,9 @@ struct StriderApp: App {
         let mainWindow = MainWindowModel()
         // Tests and simulated runs must never offer to replace the app with a release.
         let updates = Updates(feedURL: isHostingTests || SimulatedLink.isRequested ? nil : Updates.bundledFeedURL)
+        if SimulatedLink.isRequested, let version = SimulatedLink.requestedUpdateVersion {
+            updates.reminderNeeded(for: version)
+        }
         let statusItemMenu = StatusItemMenu(mainWindow: mainWindow, updates: updates)
         if !isHostingTests {
             state.connectShortcuts()
@@ -86,9 +89,9 @@ struct StriderApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            PanelView(state: state, settings: settings, mainWindow: mainWindow)
+            PanelView(state: state, settings: settings, mainWindow: mainWindow, updates: updates)
         } label: {
-            MenuBarLabel(state: state, settings: settings, mainWindow: mainWindow)
+            MenuBarLabel(state: state, settings: settings, mainWindow: mainWindow, updates: updates)
         }
         .menuBarExtraStyle(.window)
 

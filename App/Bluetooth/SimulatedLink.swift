@@ -65,6 +65,12 @@ import TreadmillCore
     /// True when the app was launched with `-simulate YES`.
     static var isRequested: Bool { UserDefaults.standard.bool(forKey: "simulate") }
 
+    /// The version given with `-simulateUpdate`, like "1.2", or nil when it wasn't given.
+    /// A simulated run shows the new-version reminder for it, so its look can be checked without a real update.
+    static var requestedUpdateVersion: String? {
+        UserDefaults.standard.string(forKey: "simulateUpdate").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     /// The seconds given with `-simulateOffAfter`, or nil when it wasn't given.
     static var requestedOffAfterSeconds: Int? {
         let seconds = UserDefaults.standard.integer(forKey: "simulateOffAfter")

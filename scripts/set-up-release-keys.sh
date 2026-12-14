@@ -68,13 +68,13 @@ echo "Making the release certificate..."
   -addext "extendedKeyUsage=critical,codeSigning" \
   -keyout "$work/certificate-key.pem" -out "$work/certificate.pem" 2>/dev/null
 certificate_password="$(/usr/bin/openssl rand -base64 24)"
-/usr/bin/openssl pkcs12 -export -name "$certificate_name" \
+CERTIFICATE_PASSWORD="$certificate_password" /usr/bin/openssl pkcs12 -export -name "$certificate_name" \
   -inkey "$work/certificate-key.pem" -in "$work/certificate.pem" \
-  -passout "pass:$certificate_password" -out "$work/certificate.p12"
+  -passout env:CERTIFICATE_PASSWORD -out "$work/certificate.p12"
 
 if [[ -n "$bitwarden_session" ]]; then
   echo "Saving a copy in Bitwarden..."
-  # Secrets travel through the environment and a pipe, never as command arguments, which other programs can see.
+  # Secrets travel through the environment and a pipe rather than as command arguments, which other programs can see.
   UPDATE_KEY="$(cat "$work/update-key")" \
   CERTIFICATE_PASSWORD="$certificate_password" \
   CERTIFICATE_P12="$(base64 -i "$work/certificate.p12")" \
@@ -104,7 +104,7 @@ print(json.dumps({
         {"name": "Release certificate password", "value": os.environ["CERTIFICATE_PASSWORD"], "type": hidden},
     ],
 }))
-' | bw encode | bw create item --session "$bitwarden_session" >/dev/null
+' | bw encode | BW_SESSION="$bitwarden_session" bw create item >/dev/null
 fi
 
 echo "Storing both as GitHub secrets..."
@@ -113,6 +113,7 @@ base64 -i "$work/certificate.p12" | gh secret set SIGNING_CERTIFICATE --repo "$r
 printf '%s' "$certificate_password" | gh secret set SIGNING_CERTIFICATE_PASSWORD --repo "$repo"
 
 echo "Keeping a copy of the certificate in your login keychain..."
+# The security tool only takes the password as an argument. It's random, used once, and only opens a file deleted at exit.
 security import "$work/certificate.p12" -k "$login_keychain" -P "$certificate_password" -T /usr/bin/codesign >/dev/null
 
 if grep -q UPDATE_PUBLIC_KEY_GOES_HERE App/Info.plist; then
