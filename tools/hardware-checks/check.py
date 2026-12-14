@@ -8,6 +8,7 @@ Subcommands:
     take-control SECONDS   Send 00, then 02 with the belt's current speed, then listen.
     pause SECONDS          Send 00, 08 02, then listen.
     resume SECONDS         Send 00, 07, then listen.
+    info                   List services and read what the treadmill says about itself. Writes nothing.
     selftest               Check the decoder against a known packet. No Bluetooth.
 
 This script never sends stop (08 01). Every write waits for the treadmill's reply.
@@ -255,6 +256,61 @@ class Session:
         return result == 1
 
 
+SUPPORTED_SPEED_RANGE = "00002ad4-0000-1000-8000-00805f9b34fb"
+FITNESS_MACHINE_FEATURE = "00002acc-0000-1000-8000-00805f9b34fb"
+
+MACHINE_FEATURE_NAMES = [
+    "average speed", "cadence", "total distance", "inclination", "elevation gain", "pace",
+    "step count", "resistance level", "stride count", "expended energy", "heart rate",
+    "metabolic equivalent", "elapsed time", "remaining time", "power", "force on belt",
+    "user data retention",
+]
+TARGET_SETTING_NAMES = [
+    "speed", "inclination", "resistance", "power", "heart rate", "expended energy",
+    "step number", "stride number", "distance", "training time", "time in two heart rate zones",
+    "time in three heart rate zones", "time in five heart rate zones", "indoor bike simulation",
+    "wheel circumference", "spin down", "cadence",
+]
+
+
+def decode_speed_range(data: bytes) -> str:
+    """Decode Supported Speed Range: minimum, maximum and step, each 2 bytes in 0.01 km/h."""
+    low, high, step = struct.unpack("<HHH", data[:6])
+    return f"{low / 100:.2f} to {high / 100:.2f} km/h in steps of {step / 100:.2f} km/h"
+
+
+def decode_features(data: bytes) -> str:
+    """Decode Fitness Machine Feature: what the machine reports, then what targets it accepts."""
+    machine, targets = struct.unpack("<II", data[:8])
+    reports = [name for bit, name in enumerate(MACHINE_FEATURE_NAMES) if machine >> bit & 1]
+    accepts = [name for bit, name in enumerate(TARGET_SETTING_NAMES) if targets >> bit & 1]
+    return (
+        f"reports: {', '.join(reports) or 'nothing listed'}\n"
+        f"         accepts targets for: {', '.join(accepts) or 'nothing listed'}"
+    )
+
+
+async def report_info(client) -> None:
+    """List every service and characteristic, and read every readable one. Writes nothing."""
+    for service in client.services:
+        log(f"SERVICE  {service.uuid} {service.description}")
+        for char in service.characteristics:
+            line = f"  CHAR   {char.uuid} {char.description} [{', '.join(char.properties)}]"
+            if "read" in char.properties:
+                try:
+                    data = bytes(await client.read_gatt_char(char))
+                    line += f" = {data.hex()}"
+                    if char.uuid == SUPPORTED_SPEED_RANGE:
+                        line += f"\n         {decode_speed_range(data)}"
+                    elif char.uuid == FITNESS_MACHINE_FEATURE:
+                        line += f"\n         {decode_features(data)}"
+                    elif data and all(32 <= b < 127 for b in data):
+                        line += f" ({data.decode()})"
+                except Exception as error:
+                    line += f" (could not read: {error})"
+            log(line)
+
+
 async def run(command: str, seconds: float) -> int:
     """Connect to the treadmill, send the commands for this subcommand, then listen."""
     from bleak import BleakClient, BleakScanner
@@ -267,6 +323,10 @@ async def run(command: str, seconds: float) -> int:
 
     async with BleakClient(device) as client:
         log(f"connected to {device.name}")
+        if command == "info":
+            await report_info(client)
+            log("disconnected")
+            return 0
         session = Session(client)
         await session.subscribe_all()
 
@@ -303,6 +363,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Hardware checks for the WalkingPad MC11.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("selftest", help="check the decoder offline")
+    sub.add_parser("info", help="list services and read what the treadmill says about itself; writes nothing")
     for name, text in [
         ("watch", "listen only"),
         ("take-control", "send 00, then 02 with the current speed, then listen"),
@@ -315,7 +376,7 @@ def main() -> int:
 
     if args.command == "selftest":
         return selftest()
-    return asyncio.run(run(args.command, args.seconds))
+    return asyncio.run(run(args.command, getattr(args, "seconds", 0)))
 
 
 if __name__ == "__main__":
