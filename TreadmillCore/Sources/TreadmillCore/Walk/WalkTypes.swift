@@ -87,10 +87,14 @@ struct Counters: Codable, Equatable, Sendable {
         )
     }
 
-    /// True when every counter is at or above the one in `other`.
-    func isAtOrAbove(_ other: Counters) -> Bool {
-        distanceMeters >= other.distanceMeters && elapsedSeconds >= other.elapsedSeconds
-            && kilocalories >= other.kilocalories && steps >= other.steps
+    /// Each counter's lower value out of this and `other`.
+    func lowest(with other: Counters) -> Counters {
+        Counters(
+            distanceMeters: min(distanceMeters, other.distanceMeters),
+            elapsedSeconds: min(elapsedSeconds, other.elapsedSeconds),
+            kilocalories: min(kilocalories, other.kilocalories),
+            steps: min(steps, other.steps)
+        )
     }
 
     /// True when distance or elapsed time is lower than in `other`, meaning the treadmill reset its counters.
@@ -118,35 +122,6 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     var maxHeartRate: Int?
 }
 
-/// Counts seconds while the Mac is awake, and stands still while it sleeps.
-struct AwakeClock: Codable, Equatable, Sendable {
-    /// Awake seconds counted before the current awake period began.
-    var countedSeconds: TimeInterval = 0
-    /// When the current awake period began. Nil while the Mac sleeps.
-    var awakeSince: Date?
-
-    /// A clock at zero that counts from `now`, or from when the Mac next wakes if it is asleep.
-    init(startingAt now: Date, macIsAsleep: Bool) {
-        awakeSince = macIsAsleep ? nil : now
-    }
-
-    /// All awake seconds counted up to `now`.
-    func seconds(at now: Date) -> TimeInterval {
-        countedSeconds + max(0, now.timeIntervalSince(awakeSince ?? now))
-    }
-
-    /// Stops counting while the Mac sleeps.
-    mutating func pause(at now: Date) {
-        countedSeconds = seconds(at: now)
-        awakeSince = nil
-    }
-
-    /// Counts again from `now`, once the Mac wakes.
-    mutating func resume(at now: Date) {
-        if awakeSince == nil { awakeSince = now }
-    }
-}
-
 /// A value from the strap and when it arrived.
 struct TimedValue: Codable, Equatable, Sendable {
     var value: Int
@@ -161,6 +136,7 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     var lastHeartRate: TimedValue?
     var lastCadence: TimedValue?
     /// True from `treadmillDisconnected` until the treadmill connects again or sends a reading.
+    /// Only while this is true does the disconnect timeout count.
     var treadmillIsDisconnected = false
     /// Awake seconds counted toward the timeout before the current awake period began.
     var disconnectedAwakeSeconds: TimeInterval = 0
@@ -168,15 +144,18 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     var disconnectedAwakeSince: Date?
     var macIsAsleep = false
     /// The treadmill's counters when the last walk ended without them going lower: after 2 minutes
-    /// disconnected, after a stop, or after a long time with the belt still. Kept until the next
-    /// walk starts or a reading shows lower counters.
+    /// disconnected, or after a stop. Kept until the next walk starts or a reading shows lower
+    /// counters, and saved with the rest of this state, so it survives the app quitting.
     var timedOutCounters: Counters?
-    /// Counts awake seconds the belt has been still while the treadmill is connected, including
-    /// silence since it connected. Nil while the belt is moving or the treadmill is disconnected.
-    var beltStillClock: AwakeClock?
     /// When the treadmill said it was stopped or reset while the belt was moving. Cleared once
-    /// the belt is seen still or 15 seconds pass. No new walk can start until then.
+    /// the belt is seen still, 15 seconds pass, or a new walk starts. No new walk can start until then.
     var stopRequestedAt: Date?
+    /// True after one reading with lower counters while the treadmill stayed connected. A second
+    /// in a row ends the walk; a normal reading means the first was a bad packet.
+    var pendingCounterDrop: Bool?
+    /// True from when the treadmill reconnects until its first reading, so that reading is still
+    /// treated as the first since the disconnect.
+    var noReadingSinceDisconnect: Bool?
 
     public init() {}
 }
