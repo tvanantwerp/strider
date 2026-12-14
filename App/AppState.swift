@@ -322,7 +322,7 @@ enum BeltState: Equatable, Sendable {
         switch event {
         case .treadmillConnected:
             treadmillConnected = true
-            tracker.treadmillConnected(at: time)
+            tracker.treadmillConnected(id: settings.treadmill?.id, at: time)
             record([])
         case .treadmillDisconnected:
             treadmillConnected = false

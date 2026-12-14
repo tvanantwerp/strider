@@ -51,11 +51,12 @@ struct StriderApp: App {
         } else {
             link = BluetoothLink(treadmillID: settings.treadmill?.id, heartRateMonitorID: settings.heartRateMonitor?.id)
         }
-        let container = WalkRecorder.makeContainer(inMemory: isHostingTests || SimulatedLink.isRequested)
+        let keepsWalksInMemory = isHostingTests || SimulatedLink.isRequested
+        let container = WalkRecorder.makeContainer(inMemory: keepsWalksInMemory)
         // The recorder writes through the same context the window reads, so History updates as soon as a walk
         // ends. Autosave is off so the recorder alone decides when to write to disk.
         container.mainContext.autosaveEnabled = false
-        let recorder = WalkRecorder(context: container.mainContext)
+        let recorder = WalkRecorder(context: container.mainContext, carryOverDefaults: keepsWalksInMemory ? nil : .standard)
         // Quitting mid-walk leaves the belt running, and the next launch carries on the same walk.
         // Saving here keeps the seconds since the last regular save.
         _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in

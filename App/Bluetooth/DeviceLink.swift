@@ -3,6 +3,7 @@ import TreadmillCore
 
 /// Something that happened on the treadmill or strap connection.
 enum LinkEvent: Equatable, Sendable {
+    /// The treadmill connected and its readings are switched on. Until then it counts as disconnected.
     case treadmillConnected
     case treadmillDisconnected
     case strapConnected
