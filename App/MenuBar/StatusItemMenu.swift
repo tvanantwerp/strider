@@ -1,16 +1,18 @@
 import AppKit
 
 /// The menu that appears when the owner right-clicks the menu bar item: open the main window on Now,
-/// History or Settings, or quit.
+/// History or Settings, check for a new version, or quit.
 ///
 /// SwiftUI's menu bar item only knows about left clicks, so this watches the app's own right clicks and
 /// picks out the ones that land on the menu bar item.
 @MainActor final class StatusItemMenu: NSObject {
     private let mainWindow: MainWindowModel
+    private let updates: Updates
     private var monitor: Any?
 
-    init(mainWindow: MainWindowModel) {
+    init(mainWindow: MainWindowModel, updates: Updates) {
         self.mainWindow = mainWindow
+        self.updates = updates
     }
 
     /// Starts watching for right clicks on the menu bar item. Calling it again does nothing.
@@ -31,12 +33,19 @@ import AppKit
         return true
     }
 
-    /// The right-click menu: the main window's three views, then Quit.
+    /// The right-click menu: the main window's three views, Check for Updates…, then Quit.
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
+        // Items are enabled or not as set here, rather than by AppKit asking each target.
+        menu.autoenablesItems = false
         menu.addItem(item("Now", tab: .now))
         menu.addItem(item("History", tab: .history))
         menu.addItem(item("Settings…", tab: .settings))
+        menu.addItem(.separator())
+        let check = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        check.target = self
+        check.isEnabled = updates.canCheckNow
+        menu.addItem(check)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Strider",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -48,6 +57,10 @@ import AppKit
         item.target = self
         item.representedObject = tab
         return item
+    }
+
+    @objc private func checkForUpdates() {
+        updates.checkNow()
     }
 
     @objc private func open(_ sender: NSMenuItem) {

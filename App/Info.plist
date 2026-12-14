@@ -24,6 +24,12 @@
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>SUFeedURL</key>
+	<string>$(UPDATE_FEED_URL)</string>
+	<key>SUPublicEDKey</key>
+	<string>ywdQap+f4gR9CjTq4a7EODGItZ23qlG/dJrYjc25xsI=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Strider uses Bluetooth to read and control your treadmill and heart rate strap.</string>
 </dict>

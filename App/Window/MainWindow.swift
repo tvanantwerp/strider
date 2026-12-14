@@ -8,6 +8,7 @@ struct MainWindow: View {
     let state: AppState
     let settings: AppSettings
     let launchAtLogin: LaunchAtLogin
+    let updates: Updates
     @Bindable var model: MainWindowModel
 
     var body: some View {
@@ -25,7 +26,7 @@ struct MainWindow: View {
             case .history:
                 HistoryView(units: settings.units, zones: settings.heartRateZones)
             case .settings:
-                SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin)
+                SettingsView(state: state, settings: settings, launchAtLogin: launchAtLogin, updates: updates)
             }
         }
         .frame(minWidth: 600, minHeight: 420)

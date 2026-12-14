@@ -10,6 +10,7 @@ struct StriderApp: App {
     @State private var settings: AppSettings
     @State private var state: AppState
     @State private var mainWindow: MainWindowModel
+    @State private var updates: Updates
     private let launchAtLogin: LaunchAtLogin
     private let container: ModelContainer
     private let statusItemMenu: StatusItemMenu
@@ -66,7 +67,9 @@ struct StriderApp: App {
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
         let mainWindow = MainWindowModel()
-        let statusItemMenu = StatusItemMenu(mainWindow: mainWindow)
+        // Tests and simulated runs must never offer to replace the app with a release.
+        let updates = Updates(feedURL: isHostingTests || SimulatedLink.isRequested ? nil : Updates.bundledFeedURL)
+        let statusItemMenu = StatusItemMenu(mainWindow: mainWindow, updates: updates)
         if !isHostingTests {
             state.connectShortcuts()
             statusItemMenu.install()
@@ -76,6 +79,7 @@ struct StriderApp: App {
         self.launchAtLogin = launchAtLogin
         self.statusItemMenu = statusItemMenu
         _mainWindow = State(initialValue: mainWindow)
+        _updates = State(initialValue: updates)
         _settings = State(initialValue: settings)
         _state = State(initialValue: state)
     }
@@ -89,11 +93,15 @@ struct StriderApp: App {
         .menuBarExtraStyle(.window)
 
         Window("Strider", id: "main") {
-            MainWindow(state: state, settings: settings, launchAtLogin: launchAtLogin, model: mainWindow)
+            MainWindow(state: state, settings: settings, launchAtLogin: launchAtLogin, updates: updates, model: mainWindow)
         }
         .defaultLaunchBehavior(.suppressed)
         .modelContainer(container)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.checkNow() }
+                    .disabled(!updates.canCheckNow)
+            }
             // The app menu's Settings… opens the main window's Settings tab, so settings live in one place.
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { mainWindow.show(.settings) }

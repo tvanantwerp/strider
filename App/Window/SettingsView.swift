@@ -3,14 +3,15 @@ import KeyboardShortcuts
 import SwiftUI
 import TreadmillCore
 
-/// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, choosing devices
-/// and exporting walks.
+/// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, choosing devices,
+/// exporting walks and updates.
 ///
 /// Shown both as the main window's Settings tab and in the app's Settings window.
 struct SettingsView: View {
     let state: AppState
     @Bindable var settings: AppSettings
     let launchAtLogin: LaunchAtLogin
+    @Bindable var updates: Updates
 
     @State private var findingKind: DeviceKind?
     @State private var forgettingKind: DeviceKind?
@@ -72,6 +73,20 @@ struct SettingsView: View {
                     Text("Walk history")
                     Text(exportMessage ?? "Saves walks.csv and samples.csv in a folder you choose.")
                 }
+            }
+
+            Section {
+                LabeledContent {
+                    Button("Check Now") { updates.checkNow() }
+                        .disabled(!updates.canCheckNow)
+                } label: {
+                    Text(Updates.versionText(Bundle.main.infoDictionary))
+                    Text(updates.settingsDetail)
+                }
+                Toggle("Check for updates every day", isOn: $updates.checksAutomatically)
+                    .disabled(!updates.isAvailable)
+            } header: {
+                Text("Updates")
             }
         }
         .formStyle(.grouped)
