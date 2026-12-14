@@ -281,3 +281,18 @@ private func withTemporaryFolder(_ body: (URL) throws -> Void) throws {
     #expect(fake.forgotten == [.treadmill])
     #expect(fake.sent == [])
 }
+
+@Test @MainActor func forgettingTheHeartRateMonitorClearsOnlyItAndTellsTheLink() {
+    let fake = FakeLink()
+    let settings = AppSettings(defaults: UserDefaults(suiteName: "SettingsTests-\(UUID().uuidString)")!, savesChanges: false)
+    let treadmill = SavedDevice(id: UUID(), name: "KS-AP-MC11")
+    settings.treadmill = treadmill
+    settings.heartRateMonitor = SavedDevice(id: UUID(), name: "HRMPro+:123456")
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let state = AppState(link: fake, recorder: WalkRecorder(context: container.mainContext), settings: settings)
+    state.forget(.heartRateMonitor)
+    #expect(settings.heartRateMonitor == nil)
+    #expect(settings.treadmill == treadmill)
+    #expect(fake.forgotten == [.heartRateMonitor])
+    #expect(fake.sent == [])
+}
