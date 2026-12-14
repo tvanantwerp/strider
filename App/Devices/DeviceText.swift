@@ -87,6 +87,7 @@ extension DeviceKind {
 }
 
 extension SignalStrength {
+    /// How strong a found device's signal is, in words, shown next to it while finding.
     var label: String {
         switch self {
         case .strong: "Strong signal"
