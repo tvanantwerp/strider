@@ -45,6 +45,8 @@ struct StriderApp: App {
             link = SimulatedLink(
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
                 strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
+                treadmillSendsSteps: SimulatedLink.requestedTreadmillSteps(),
+                strapSendsSteps: SimulatedLink.requestedStrapSteps(),
                 treadmillID: settings.treadmill?.id,
                 heartRateMonitorID: settings.heartRateMonitor?.id
             )
@@ -67,6 +69,7 @@ struct StriderApp: App {
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
         let mainWindow = MainWindowModel()
+        mainWindow.stopFindingWhenSettingsGoesAway(for: state)
         // Tests and simulated runs must never offer to replace the app with a release.
         let updates = Updates(feedURL: isHostingTests || SimulatedLink.isRequested ? nil : Updates.bundledFeedURL)
         if SimulatedLink.isRequested, let version = SimulatedLink.requestedUpdateVersion {

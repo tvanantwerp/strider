@@ -97,26 +97,35 @@ struct PanelView: View {
                 }
             }
             GridRow {
-                stat("Steps") {
-                    HStack(spacing: 4) {
-                        Text(WalkFormat.steps(totals?.steps.shown ?? 0))
-                        if totals?.steps.disagreed == true {
-                            Text("⚠︎")
-                                .foregroundStyle(.orange)
-                                .help("The strap and the treadmill counted steps more than 10% apart, so this is the treadmill's count.")
-                        }
-                    }
-                }
-                stat("Heart rate") {
-                    if let heartRate = state.heartRate {
+                if let steps = state.liveSteps {
+                    stat("Steps") {
                         HStack(spacing: 4) {
-                            Text("♥").foregroundStyle(.pink)
-                            Text("\(heartRate)")
+                            Text(WalkFormat.steps(steps))
+                            if totals?.steps.showsWarning == true {
+                                Text("⚠︎")
+                                    .foregroundStyle(.orange)
+                                    .help("The strap and the treadmill counted steps more than 10% apart, so this is the treadmill's count.")
+                            }
                         }
-                    } else {
-                        Text("—")
                     }
+                    heartRateStat
+                } else {
+                    heartRateStat
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 }
+            }
+        }
+    }
+
+    private var heartRateStat: some View {
+        stat("Heart rate") {
+            if let heartRate = state.heartRate {
+                HStack(spacing: 4) {
+                    Text("♥").foregroundStyle(.pink)
+                    Text("\(heartRate)")
+                }
+            } else {
+                Text("—")
             }
         }
     }

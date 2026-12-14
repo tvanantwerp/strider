@@ -68,6 +68,9 @@ public struct WalkTracker: Sendable {
             guard let startedAt = startWalk(with: reading, at: now) else { return events }
             events.append(.started(at: startedAt))
         }
+        if reading.steps != nil {
+            state.walk?.treadmillSentSteps = true
+        }
 
         events.append(.sample(recordSample(reading, at: now)))
         return events
@@ -81,6 +84,7 @@ public struct WalkTracker: Sendable {
     /// Records the latest cadence from the strap and, during a walk, adds it to the strap's step count.
     public mutating func ingestCadence(_ perMinute: Int, at now: Date) {
         state.lastCadence = TimedValue(value: perMinute, at: now)
+        state.walk?.strapSentCadence = true
         // `isBeltMoving` is false while the treadmill is disconnected. Its steps can't count
         // toward the overlap then, so the strap's steps mustn't either.
         let beltMoving = isBeltMoving
@@ -198,7 +202,7 @@ public struct WalkTracker: Sendable {
             at: now,
             speedHundredthsKmh: reading.speedHundredthsKmh,
             distanceMeters: walkTotal.distanceMeters,
-            treadmillSteps: walkTotal.steps,
+            treadmillSteps: state.walk.map(Self.treadmillCountsSteps) == true ? walkTotal.steps : nil,
             heartRate: heartRate,
             cadence: freshCadence(at: now)
         )
@@ -224,6 +228,21 @@ public struct WalkTracker: Sendable {
         )
     }
 
+    /// Whether the treadmill has sent a step count during the walk.
+    ///
+    /// A walk saved by an earlier version counts as yes. That version only connected to the
+    /// WalkingPad MC11, which always sends a step count, even if it's 0 at first.
+    private static func treadmillCountsSteps(_ walk: ActiveWalk) -> Bool {
+        walk.treadmillSentSteps ?? true
+    }
+
+    /// Whether the strap has sent a cadence during the walk.
+    ///
+    /// A walk saved by an earlier version counts as yes if the strap counted any steps.
+    private static func strapCountsSteps(_ walk: ActiveWalk) -> Bool {
+        walk.strapSentCadence ?? (walk.strapSteps.steps > 0)
+    }
+
     private static func totals(of walk: ActiveWalk) -> WalkTotals {
         let sum = walk.completed + walk.current
         let averageHeartRate = walk.heartRateCount > 0
@@ -235,9 +254,9 @@ public struct WalkTracker: Sendable {
             movingSeconds: sum.elapsedSeconds,
             kilocalories: sum.kilocalories,
             steps: StepReconciler.reconcile(
-                treadmillTotal: sum.steps,
+                treadmillTotal: treadmillCountsSteps(walk) ? sum.steps : nil,
                 overlapTreadmill: walk.overlapTreadmillSteps,
-                overlapStrap: walk.strapSteps.steps
+                strapSteps: strapCountsSteps(walk) ? walk.strapSteps.steps : nil
             ),
             averageHeartRate: averageHeartRate,
             maxHeartRate: walk.maxHeartRate

@@ -421,3 +421,101 @@ private func saveAndRestore(_ tracker: WalkTracker) throws -> WalkTracker {
     #expect(tracker.isActive == false)
     #expect(tracker.isBeltMoving == false)
 }
+
+@Test func treadmillWithoutStepsAndNoStrapStepsHasNoSteps() {
+    var tracker = WalkTracker()
+    var events: [WalkEvent] = []
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestHeartRate(100, at: at)
+        events += tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: nil), at: at)
+    }
+    #expect(tracker.totals?.steps == StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false))
+    if case .sample(let s) = events.last {
+        #expect(s.treadmillSteps == nil)
+    } else {
+        Issue.record("expected a sample")
+    }
+}
+
+@Test func onlyTheStrapCountingGivesTheStrapsSteps() {
+    var tracker = WalkTracker()
+    // 30 s at 2 steps a second. The strap's first reading only records its time, so it counts 58.
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestCadence(60, at: at)
+        _ = tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: nil), at: at)
+    }
+    #expect(tracker.totals?.steps == StepSummary(shown: 58, treadmill: nil, strap: 58, disagreed: false))
+    #expect(tracker.totals?.steps.showsWarning == false)
+}
+
+@Test func strapWithoutCadenceLeavesTheTreadmillsSteps() {
+    var tracker = WalkTracker()
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestHeartRate(100, at: at)
+        _ = tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: 1000 + 2 * s), at: at)
+    }
+    #expect(tracker.totals?.steps == StepSummary(shown: 1060, treadmill: 1060, strap: nil, disagreed: false))
+}
+
+/// The tracker's saved state as an earlier version wrote it, before it noted which devices sent steps.
+private func savedByEarlierVersion(_ tracker: WalkTracker) throws -> WalkTracker {
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(tracker.state)) as! [String: Any]
+    var walk = json["walk"] as! [String: Any]
+    walk.removeValue(forKey: "treadmillSentSteps")
+    walk.removeValue(forKey: "strapSentCadence")
+    json["walk"] = walk
+    return WalkTracker(state: try JSONDecoder().decode(WalkTrackerState.self, from: JSONSerialization.data(withJSONObject: json)))
+}
+
+@Test func walkSavedBeforeStepSourcesWereNotedStillShowsItsSteps() throws {
+    var tracker = WalkTracker()
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestCadence(60, at: at)
+        _ = tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: 1000 + 2 * s), at: at)
+    }
+    let restored = try savedByEarlierVersion(tracker)
+    #expect(restored.totals?.steps == StepSummary(shown: 1058, treadmill: 1060, strap: 58, disagreed: false))
+}
+
+@Test func walkSavedBeforeStepSourcesWereNotedKeepsZeroTreadmillSteps() throws {
+    // The MC11 sends 0 steps for its first half minute or so after it's switched on.
+    var tracker = WalkTracker()
+    for s in 0...10 {
+        _ = tracker.ingest(reading(speed: 400, dist: 10 + s, el: s, steps: 0), at: t0 + Double(s))
+    }
+    var restored = try savedByEarlierVersion(tracker)
+    #expect(restored.totals?.steps == StepSummary(shown: 0, treadmill: 0, strap: nil, disagreed: false))
+    restored.restoredAfterRelaunch(at: t0 + 20)
+    let events = restored.ingest(reading(speed: 400, dist: 30, el: 20, steps: 0), at: t0 + 21)
+    if case .sample(let s) = events.last {
+        #expect(s.treadmillSteps == 0)
+    } else {
+        Issue.record("expected a sample")
+    }
+}
+
+@Test func strapSendingOnlyZeroCadenceCountsZeroSteps() {
+    var tracker = WalkTracker()
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestCadence(0, at: at)
+        _ = tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: nil), at: at)
+    }
+    #expect(tracker.totals?.steps == StepSummary(shown: 0, treadmill: nil, strap: 0, disagreed: false))
+    #expect(tracker.totals?.steps.showsWarning == false)
+}
+
+@Test func strapSendingOnlyZeroCadenceDisagreesWithACountingTreadmill() {
+    var tracker = WalkTracker()
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        tracker.ingestCadence(0, at: at)
+        _ = tracker.ingest(reading(speed: 400, dist: 100 + s, el: 100 + s, steps: 1000 + 2 * s), at: at)
+    }
+    #expect(tracker.totals?.steps == StepSummary(shown: 1060, treadmill: 1060, strap: 0, disagreed: true))
+    #expect(tracker.totals?.steps.showsWarning == true)
+}

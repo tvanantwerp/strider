@@ -6,7 +6,7 @@ import TreadmillCore
 /// The owner's settings: units, heart-rate zones, keyboard shortcuts, launch at login, choosing devices,
 /// exporting walks and updates.
 ///
-/// Shown both as the main window's Settings tab and in the app's Settings window.
+/// Shown as the main window's Settings tab, which the app menu's Settings… also opens.
 struct SettingsView: View {
     let state: AppState
     @Bindable var settings: AppSettings
@@ -14,7 +14,9 @@ struct SettingsView: View {
     @Bindable var updates: Updates
 
     @State private var findingKind: DeviceKind?
-    @State private var forgettingKind: DeviceKind?
+    /// The device the Forget confirmation asks about.
+    @State private var forgettingKind = DeviceKind.treadmill
+    @State private var isConfirmingForget = false
     @State private var exportMessage: String?
 
     var body: some View {
@@ -95,8 +97,8 @@ struct SettingsView: View {
             FindDevicesView(state: state, kind: kind)
         }
         .confirmationDialog(
-            forgettingKind.map(DeviceText.forgetQuestion) ?? "",
-            isPresented: Binding(get: { forgettingKind != nil }, set: { if !$0 { forgettingKind = nil } }),
+            DeviceText.forgetQuestion(forgettingKind),
+            isPresented: $isConfirmingForget,
             presenting: forgettingKind
         ) { kind in
             Button(DeviceText.forgetButton, role: .destructive) { state.forget(kind) }
@@ -111,8 +113,11 @@ struct SettingsView: View {
         return LabeledContent {
             HStack {
                 Button(DeviceText.findButton) { findingKind = kind }
-                Button(DeviceText.forgetButton) { forgettingKind = kind }
-                    .disabled(settings[device: kind] == nil)
+                Button(DeviceText.forgetButton) {
+                    forgettingKind = kind
+                    isConfirmingForget = true
+                }
+                .disabled(settings[device: kind] == nil)
             }
         } label: {
             Text(kind.title)

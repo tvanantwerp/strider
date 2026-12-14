@@ -167,3 +167,129 @@ private func reading(distance: Int, elapsed: Int, steps: Int = 0) -> TreadmillRe
     #expect(!recorder.restoreTracker().isActive)
     #expect(recorder.allWalks().isEmpty)
 }
+
+// MARK: Walks without steps
+
+/// Records a 30 s walk whose treadmill sends `treadmillSteps` (nil for no step count), then ends it.
+@MainActor private func recordFinishedWalk(treadmillSteps: (Int) -> Int?, cadence: Int?, recorder: WalkRecorder, clock: Clock) {
+    var tracker = WalkTracker()
+    for s in 0...30 {
+        let at = t0 + Double(s)
+        clock.now = at
+        if let cadence { tracker.ingestCadence(cadence, at: at) }
+        tracker.ingestHeartRate(100, at: at)
+        let r = TreadmillReading(speedHundredthsKmh: 300, distanceMeters: 10 + s, kilocalories: 1, elapsedSeconds: s,
+                                 steps: treadmillSteps(s))
+        recorder.record(tracker.ingest(r, at: at), tracker: tracker)
+    }
+    tracker.treadmillDisconnected(at: t0 + 31)
+    clock.now = t0 + 200
+    recorder.record(tracker.tick(now: t0 + 200), tracker: tracker)
+}
+
+@Test @MainActor func walkWithNoStepsFromEitherSourceReadsBackWithoutSteps() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    recordFinishedWalk(treadmillSteps: { _ in nil }, cadence: nil, recorder: makeRecorder(container, clock: clock), clock: clock)
+
+    let walk = makeRecorder(container, clock: clock).allWalks()[0]
+    #expect(!walk.isActive)
+    #expect(walk.row.steps == StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false))
+    #expect(walk.samples.map(\.sample).allSatisfy { $0.treadmillSteps == nil })
+}
+
+@Test @MainActor func walkWithOnlyStrapStepsReadsBackWithTheStrapsCount() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    recordFinishedWalk(treadmillSteps: { _ in nil }, cadence: 60, recorder: makeRecorder(container, clock: clock), clock: clock)
+
+    let walk = makeRecorder(container, clock: clock).allWalks()[0]
+    #expect(walk.row.steps == StepSummary(shown: 58, treadmill: nil, strap: 58, disagreed: false))
+    #expect(walk.samples.map(\.sample).allSatisfy { $0.treadmillSteps == nil })
+}
+
+@Test @MainActor func walkWithTreadmillStepsKeepsThemInTheSamples() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    recordFinishedWalk(treadmillSteps: { $0 * 2 }, cadence: nil, recorder: makeRecorder(container, clock: clock), clock: clock)
+
+    let walk = makeRecorder(container, clock: clock).allWalks()[0]
+    #expect(walk.row.steps == StepSummary(shown: 60, treadmill: 60, strap: nil, disagreed: false))
+    let samples = walk.samples.map(\.sample).sorted { $0.at < $1.at }
+    #expect(samples.first?.treadmillSteps == 0)
+    #expect(samples.last?.treadmillSteps == 60)
+}
+
+/// A finished walk as an earlier version saved it, before whether the treadmill counted steps was noted.
+@MainActor private func walkSavedByEarlierVersion(startedAt: Date, treadmillSteps: Int, shownSteps: Int, strapSteps: Int?,
+                                                 sampleSteps: [Int], in context: ModelContext) -> Walk {
+    let walk = Walk(startedAt: startedAt)
+    walk.distanceMeters = 500
+    walk.isActive = false
+    walk.treadmillSteps = treadmillSteps
+    walk.shownSteps = shownSteps
+    walk.strapSteps = strapSteps
+    context.insert(walk)
+    for (i, steps) in sampleSteps.enumerated() {
+        let record = WalkSampleRecord(WalkSample(at: startedAt + Double(i), speedHundredthsKmh: 400, distanceMeters: 10 * i,
+                                                 treadmillSteps: steps, heartRate: nil, cadence: nil))
+        context.insert(record)
+        record.walk = walk
+    }
+    return walk
+}
+
+@Test @MainActor func walksSavedBeforeStepSourcesWereNotedStillShowTheirSteps() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let context = ModelContext(container)
+    _ = walkSavedByEarlierVersion(startedAt: t0, treadmillSteps: 11773, shownSteps: 11760, strapSteps: 11760,
+                                  sampleSteps: [0, 12], in: context)
+    try! context.save()
+
+    let walk = WalkRecorder(context: ModelContext(container)).allWalks()[0]
+    #expect(walk.treadmillCountedSteps == nil)
+    #expect(walk.row.steps == StepSummary(shown: 11760, treadmill: 11773, strap: 11760, disagreed: false))
+    #expect(walk.samples.map(\.sample.treadmillSteps).sorted { ($0 ?? -1) < ($1 ?? -1) } == [0, 12])
+}
+
+@Test @MainActor func walksSavedBeforeStepSourcesWereNotedKeepZeroSteps() throws {
+    // Every walk saved before this was noted came from an MC11, which sends 0 steps for a while after it's switched on.
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let context = ModelContext(container)
+    _ = walkSavedByEarlierVersion(startedAt: t0, treadmillSteps: 0, shownSteps: 0, strapSteps: nil,
+                                  sampleSteps: [0, 0, 0], in: context)
+    try context.save()
+
+    let walks = WalkRecorder(context: ModelContext(container)).allWalks()
+    #expect(walks[0].row.steps == StepSummary(shown: 0, treadmill: 0, strap: nil, disagreed: false))
+    #expect(walks[0].samples.map(\.sample).allSatisfy { $0.treadmillSteps == 0 })
+
+    let folder = FileManager.default.temporaryDirectory.appending(path: "WalkRecorderTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try WalkExport.write(walks, units: .metric, to: folder)
+    let walkLines = try String(contentsOf: folder.appending(path: "walks.csv"), encoding: .utf8).split(separator: "\n")
+    #expect(walkLines[1].split(separator: ",", omittingEmptySubsequences: false)[3...5] == ["0", "0", ""])
+    let sampleLines = try String(contentsOf: folder.appending(path: "samples.csv"), encoding: .utf8).split(separator: "\n")
+    #expect(sampleLines.count == 1 + 3)
+    #expect(sampleLines.dropFirst().allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false)[4] == "0" })
+}
+
+@Test @MainActor func exportLeavesStepColumnsEmptyWhenNothingCountedSteps() throws {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    recordFinishedWalk(treadmillSteps: { _ in nil }, cadence: nil, recorder: makeRecorder(container, clock: clock), clock: clock)
+    let walks = makeRecorder(container, clock: clock).allWalks()
+
+    let folder = FileManager.default.temporaryDirectory.appending(path: "WalkRecorderTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try WalkExport.write(walks, units: .metric, to: folder)
+
+    let walkLines = try String(contentsOf: folder.appending(path: "walks.csv"), encoding: .utf8).split(separator: "\n")
+    // start, moving time, distance, then the three step columns.
+    #expect(walkLines[1].split(separator: ",", omittingEmptySubsequences: false)[3...5] == ["", "", ""])
+    let sampleLines = try String(contentsOf: folder.appending(path: "samples.csv"), encoding: .utf8).split(separator: "\n")
+    #expect(sampleLines.count == 1 + 31)
+    #expect(sampleLines.dropFirst().allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false)[4] == "" })
+}

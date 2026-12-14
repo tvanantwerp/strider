@@ -49,3 +49,37 @@ import TreadmillCore
     let check = menu.items.first { $0.title == "Check for Updates…" }
     #expect(check?.isEnabled == false)
 }
+
+/// Counts how often the main window says the Find search should stop.
+@MainActor private final class StopCounter {
+    var count = 0
+}
+
+/// The Find sheet only opens from Settings, but closing the window stops any search whatever tab is showing.
+@Test @MainActor func closingTheMainWindowStopsFindingOnAnyTab() {
+    for tab in [MainTab.now, .history, .settings] {
+        let model = MainWindowModel(); let stops = StopCounter()
+        model.tab = tab
+        model.onLeaveSettings = { stops.count += 1 }
+        model.windowDidClose()
+        #expect(stops.count == 1)
+    }
+}
+
+@Test @MainActor func leavingTheSettingsTabStopsFinding() {
+    let model = MainWindowModel(); let stops = StopCounter()
+    model.onLeaveSettings = { stops.count += 1 }
+    model.tab = .settings
+    model.show(.now)
+    #expect(stops.count == 1)
+}
+
+@Test @MainActor func movingBetweenOtherTabsLeavesFindingAlone() {
+    let model = MainWindowModel(); let stops = StopCounter()
+    model.onLeaveSettings = { stops.count += 1 }
+    model.tab = .history
+    model.tab = .now
+    model.tab = .settings
+    model.tab = .settings
+    #expect(stops.count == 0)
+}

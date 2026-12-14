@@ -60,6 +60,9 @@ enum BeltState: Equatable, Sendable {
     /// Totals for the walk in progress, or nil when there is none.
     var totals: WalkTotals? { tracker.totals }
 
+    /// The step count for the panel and the Now tab, or nil to leave steps out. See `StepSummary.liveShown`.
+    var liveSteps: Int? { StepSummary.liveShown(walk: totals?.steps, latestReading: latest) }
+
     var beltState: BeltState {
         guard tracker.isActive else { return .idle }
         if pauseHold != nil { return .paused }
@@ -171,17 +174,28 @@ enum BeltState: Equatable, Sendable {
         link.stopFinding()
     }
 
+    /// The rows of the Find list, or none when not looking.
+    ///
+    /// The device already chosen as the kind being looked for comes first, even when it isn't seen.
+    /// The device chosen as the other kind is marked so it can't be chosen. See `FoundDeviceList.rows`.
+    var findRows: [FindRow] {
+        guard let kind = finding else { return [] }
+        let chosen = settings[device: kind]
+        return foundDevices.rows(chosenID: chosen?.id, chosenName: chosen?.name, otherKindID: settings[device: kind.other]?.id)
+    }
+
     /// Chooses a device from the list for the kind being looked for, then stops looking.
     ///
     /// Does nothing if not looking. Choosing the device that is already chosen leaves it connected as it is.
     /// A device already chosen as the other kind is refused, because one device can't be both.
+    /// The Find list shows both cases, so the owner can see why before trying.
     /// The link is told before looking stops, because it still holds the seen device until then.
-    func choose(_ device: FoundDevice) {
+    func choose(_ row: FindRow) {
         guard let kind = finding else { return }
-        let otherKind: DeviceKind = kind == .treadmill ? .heartRateMonitor : .treadmill
-        if settings[device: kind]?.id != device.id, settings[device: otherKind]?.id != device.id {
-            settings[device: kind] = SavedDevice(id: device.id, name: device.name)
-            link.useDevice(kind, id: device.id)
+        let status = FindRow.status(of: row.id, chosenID: settings[device: kind]?.id, otherKindID: settings[device: kind.other]?.id)
+        if status == .available {
+            settings[device: kind] = SavedDevice(id: row.id, name: row.name)
+            link.useDevice(kind, id: row.id)
         }
         stopFinding()
     }
@@ -367,7 +381,20 @@ enum BeltState: Equatable, Sendable {
         case .bluetooth(let availability):
             bluetooth = availability
         case .deviceSeen(let kind, let id, let name, let rssi):
-            if finding == kind { foundDevices.saw(id: id, name: name, rssi: rssi) }
+            guard finding == kind else { break }
+            foundDevices.saw(id: id, name: name, rssi: rssi)
+            saveNewName(name, of: id)
+        }
+    }
+
+    /// Saves the name a chosen device announces, when it differs from the saved one, so Settings and the Find
+    /// list agree after a device is renamed. A missing or empty name never replaces a saved one.
+    private func saveNewName(_ name: String?, of id: UUID) {
+        guard let name, !name.isEmpty else { return }
+        for kind in DeviceKind.allCases {
+            if let saved = settings[device: kind], saved.id == id, saved.name != name {
+                settings[device: kind] = SavedDevice(id: id, name: name)
+            }
         }
     }
 

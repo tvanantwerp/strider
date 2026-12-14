@@ -4,6 +4,8 @@ import TreadmillCore
 /// The sheet for choosing a treadmill or heart rate monitor from the ones nearby.
 ///
 /// Choosing here is the only way a device gets connected. Seeing a device in the list never connects to it.
+/// The device already chosen is listed first and marked In use. A device already chosen as the other kind
+/// is greyed out and can't be chosen.
 struct FindDevicesView: View {
     let state: AppState
     let kind: DeviceKind
@@ -23,20 +25,8 @@ struct FindDevicesView: View {
                     Text(DeviceText.looking)
                 }
             }
-            List(state.foundDevices.devices) { device in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(device.displayName)
-                        Text(device.signal.label)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(DeviceText.chooseButton) {
-                        state.choose(device)
-                        dismiss()
-                    }
-                }
+            List(state.findRows) { row in
+                rowView(row)
             }
             HStack {
                 Spacer()
@@ -48,5 +38,40 @@ struct FindDevicesView: View {
         .frame(width: 380, height: 320)
         .onAppear { state.startFinding(kind) }
         .onDisappear { state.stopFinding() }
+    }
+
+    /// One device in the list. A device already chosen as the other kind is greyed out, with a tooltip saying why.
+    @ViewBuilder private func rowView(_ row: FindRow) -> some View {
+        let content = HStack {
+            VStack(alignment: .leading) {
+                Text(row.displayName)
+                if let detail = row.detail {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            switch row.status {
+            case .inUse:
+                Label(DeviceText.inUse, systemImage: "checkmark")
+            case .chosenAsOtherKind:
+                Text(DeviceText.chosenAsOther(lookingFor: kind))
+            case .available:
+                Button(DeviceText.chooseButton) {
+                    state.choose(row)
+                    dismiss()
+                }
+            }
+        }
+        // Without this, the divider under the In use row starts at its "In use" label instead of the row's edge.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        if row.status == .chosenAsOtherKind {
+            content
+                .foregroundStyle(.secondary)
+                .help(DeviceText.chosenAsOtherHelp(lookingFor: kind))
+        } else {
+            content
+        }
     }
 }
