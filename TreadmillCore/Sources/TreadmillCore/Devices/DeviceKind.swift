@@ -11,6 +11,14 @@ public enum DeviceKind: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    /// The other kind: the heart rate monitor for the treadmill, and the other way round.
+    public var other: DeviceKind {
+        switch self {
+        case .treadmill: .heartRateMonitor
+        case .heartRateMonitor: .treadmill
+        }
+    }
+
     /// Whether a nearby device with this name and these announced services is
     /// this kind of device. Service IDs may be short ("1826"), long
     /// ("00001826-0000-1000-8000-00805F9B34FB"), in any letter case.
