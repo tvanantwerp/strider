@@ -44,6 +44,8 @@ struct StriderApp: App {
             link = SimulatedLink(
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
                 strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
+                treadmillSendsSteps: SimulatedLink.requestedTreadmillSteps(),
+                strapSendsSteps: SimulatedLink.requestedStrapSteps(),
                 treadmillID: settings.treadmill?.id,
                 heartRateMonitorID: settings.heartRateMonitor?.id
             )

@@ -7,13 +7,14 @@ public struct WalkSample: Codable, Equatable, Sendable {
     /// Distance for the whole walk so far, not the treadmill's raw counter.
     public var distanceMeters: Int
     /// Treadmill steps for the whole walk so far, not the treadmill's raw counter.
-    public var treadmillSteps: Int
+    /// Nil when the treadmill hasn't sent a step count during this walk.
+    public var treadmillSteps: Int?
     /// Nil unless the strap sent a heart rate in the last 5 seconds.
     public var heartRate: Int?
     /// Nil unless the strap sent a cadence in the last 5 seconds.
     public var cadence: Int?
 
-    public init(at: Date, speedHundredthsKmh: Int, distanceMeters: Int, treadmillSteps: Int, heartRate: Int?, cadence: Int?) {
+    public init(at: Date, speedHundredthsKmh: Int, distanceMeters: Int, treadmillSteps: Int?, heartRate: Int?, cadence: Int?) {
         self.at = at
         self.speedHundredthsKmh = speedHundredthsKmh
         self.distanceMeters = distanceMeters
@@ -113,6 +114,14 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     /// Treadmill steps counted while the strap was also counting.
     var overlapTreadmillSteps = 0
     var strapSteps = StrapStepAccumulator()
+    /// True once a treadmill reading in this walk has included a step count.
+    ///
+    /// Nil only in a walk in progress saved by an earlier version, before this was noted.
+    var treadmillSentSteps: Bool? = false
+    /// True once the strap has sent a cadence during this walk. Straps that send heart rate only never do.
+    ///
+    /// Nil only in a walk in progress saved by an earlier version, before this was noted.
+    var strapSentCadence: Bool? = false
     var heartRateSum = 0
     var heartRateCount = 0
     var maxHeartRate: Int?

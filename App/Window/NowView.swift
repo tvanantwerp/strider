@@ -24,11 +24,13 @@ struct NowView: View {
                     GridRow {
                         StatCell("Time", WalkFormat.clock(seconds: totals?.movingSeconds ?? 0))
                         StatCell("Distance", "\(units.formatDistance(meters: totals?.distanceMeters ?? 0)) \(units.distanceLabel)")
-                        StatCell(name: "Steps") {
-                            HStack(spacing: 4) {
-                                Text(WalkFormat.steps(totals?.steps.shown ?? 0))
-                                if totals?.steps.disagreed == true {
-                                    Text("⚠︎").foregroundStyle(.orange)
+                        if let steps = state.liveSteps {
+                            StatCell(name: "Steps") {
+                                HStack(spacing: 4) {
+                                    Text(WalkFormat.steps(steps))
+                                    if totals?.steps.showsWarning == true {
+                                        Text("⚠︎").foregroundStyle(.orange)
+                                    }
                                 }
                             }
                         }

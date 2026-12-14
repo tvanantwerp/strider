@@ -5,9 +5,12 @@ import Foundation
 private let start = try! Date("2026-12-04T13:14:00Z", strategy: .iso8601)
 
 private func walk(strap: Int?, avg: Int?, max: Int?) -> WalkRow {
+    walk(steps: StepSummary(shown: 11760, treadmill: 11773, strap: strap, disagreed: false), avg: avg, max: max)
+}
+
+private func walk(steps: StepSummary, avg: Int? = 96, max: Int? = 112) -> WalkRow {
     WalkRow(id: UUID(), startedAt: start, movingSeconds: 7089, distanceMeters: 7870,
-            shownSteps: 11760, treadmillSteps: 11773, strapSteps: strap, stepsDisagreed: false,
-            averageHeartRate: avg, maxHeartRate: max, kilocalories: 566)
+            steps: steps, averageHeartRate: avg, maxHeartRate: max, kilocalories: 566)
 }
 
 @Test func walksCSVHeaderAndRow() {
@@ -23,4 +26,20 @@ private func walk(strap: Int?, avg: Int?, max: Int?) -> WalkRow {
     let s = WalkSample(at: start, speedHundredthsKmh: 400, distanceMeters: 10, treadmillSteps: 5, heartRate: nil, cadence: 90)
     let csv = CSVExporter.samples([(walkStart: start, sample: s)])
     #expect(csv == "walk_start,time,speed_kmh,distance_m,treadmill_steps,heart_rate,cadence\n2026-12-04T13:14:00Z,2026-12-04T13:14:00Z,4.00,10,5,,90\n")
+}
+
+@Test func walksCSVLeavesStepsEmptyWhenNothingCountedThem() {
+    let csv = CSVExporter.walks([walk(steps: StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false))], units: .imperial)
+    #expect(csv.hasSuffix("\n2026-12-04T13:14:00Z,7089,4.89,,,,96,112,566\n"))
+}
+
+@Test func walksCSVWritesOnlyTheStrapStepsWhenOnlyTheStrapCounted() {
+    let csv = CSVExporter.walks([walk(steps: StepSummary(shown: 640, treadmill: nil, strap: 640, disagreed: false))], units: .imperial)
+    #expect(csv.hasSuffix("\n2026-12-04T13:14:00Z,7089,4.89,640,,640,96,112,566\n"))
+}
+
+@Test func samplesCSVLeavesStepsEmptyWhenTheTreadmillDoesNotCount() {
+    let s = WalkSample(at: start, speedHundredthsKmh: 400, distanceMeters: 10, treadmillSteps: nil, heartRate: 98, cadence: nil)
+    let csv = CSVExporter.samples([(walkStart: start, sample: s)])
+    #expect(csv.hasSuffix("\n2026-12-04T13:14:00Z,2026-12-04T13:14:00Z,4.00,10,,98,\n"))
 }
