@@ -59,6 +59,19 @@ final class Walk {
     }
 }
 
+/// The walk tracker's saved state while no walk is in progress. There is at most one.
+///
+/// It remembers the treadmill's counters from the end of the last walk, so that if the app quits
+/// and the treadmill's session carries on, the next walk counts only what's new.
+@Model
+final class TrackerBetweenWalks {
+    var trackerState: Data
+
+    init(trackerState: Data) {
+        self.trackerState = trackerState
+    }
+}
+
 /// One saved moment of a walk. Mirrors `WalkSample`.
 @Model
 final class WalkSampleRecord {

@@ -167,3 +167,65 @@ private func reading(distance: Int, elapsed: Int, steps: Int = 0) -> TreadmillRe
     #expect(!recorder.restoreTracker().isActive)
     #expect(recorder.allWalks().isEmpty)
 }
+
+@Test @MainActor func countersAtTheEndOfAWalkSurviveARelaunch() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    let recorder = makeRecorder(container, clock: clock)
+    var tracker = WalkTracker()
+    feed(reading(distance: 1000, elapsed: 600, steps: 900), at: t0, tracker: &tracker, recorder: recorder, clock: clock)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    clock.now = t0 + 200
+    recorder.record(tracker.tick(now: t0 + 200), tracker: tracker)
+    #expect(recorder.allWalks().first?.isActive == false)
+
+    // The app quits and starts again, and the treadmill's session carries on from where the walk ended.
+    let relaunched = makeRecorder(container, clock: clock)
+    var restored = relaunched.restoreTracker()
+    #expect(!restored.isActive)
+    restored.treadmillConnected(at: t0 + 300)
+    clock.now = t0 + 301
+    relaunched.record(restored.ingest(reading(distance: 1050, elapsed: 630, steps: 950), at: t0 + 301), tracker: restored)
+    #expect(restored.totals?.distanceMeters == 50)
+    #expect(restored.totals?.movingSeconds == 30)
+    #expect(relaunched.allWalks().first { $0.isActive }?.distanceMeters == 50)
+}
+
+@Test @MainActor func aNewSessionAfterARelaunchCountsInFull() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    let recorder = makeRecorder(container, clock: clock)
+    var tracker = WalkTracker()
+    feed(reading(distance: 1000, elapsed: 600, steps: 900), at: t0, tracker: &tracker, recorder: recorder, clock: clock)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    clock.now = t0 + 200
+    recorder.record(tracker.tick(now: t0 + 200), tracker: tracker)
+
+    let relaunched = makeRecorder(container, clock: clock)
+    var restored = relaunched.restoreTracker()
+    clock.now = t0 + 301
+    relaunched.record(restored.ingest(reading(distance: 40, elapsed: 25, steps: 30), at: t0 + 301), tracker: restored)
+    #expect(restored.totals?.distanceMeters == 40)
+}
+
+@Test @MainActor func aWalkDatabaseFromBeforeTheBetweenWalksRecordStillOpens() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "WalkRecorderTests-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let url = folder.appending(path: "Walks.store")
+    do {
+        let older = try ModelContainer(
+            for: Schema([Walk.self, WalkSampleRecord.self]), configurations: ModelConfiguration(url: url)
+        )
+        let context = ModelContext(older)
+        let walk = Walk(startedAt: t0)
+        walk.distanceMeters = 1234
+        walk.isActive = false
+        context.insert(walk)
+        try context.save()
+    }
+    let current = try ModelContainer(for: WalkRecorder.schema, configurations: ModelConfiguration(url: url))
+    let recorder = WalkRecorder(context: ModelContext(current))
+    #expect(recorder.allWalks().map(\.distanceMeters) == [1234])
+    #expect(!recorder.restoreTracker().isActive)
+}

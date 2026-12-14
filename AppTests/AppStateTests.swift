@@ -492,7 +492,7 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [])
 }
 
-@Test @MainActor func aSilentTreadmillAfterReconnectingKeepsTheWalkUntil30MinutesStill() {
+@Test @MainActor func aSilentTreadmillAfterReconnectingKeepsItsWalk() {
     let h = Harness()
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400, distance: 500, elapsed: 300)
@@ -500,16 +500,31 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     h.fake.emit(.treadmillDisconnected)
     h.clock.now = t0 + 10
     h.state.tick()
-    // A paused MC11 sends nothing after reconnecting, so the walk mustn't end after 2 minutes.
+    // A paused MC11 sends nothing after reconnecting, so the walk mustn't end after 2 minutes, or ever.
     h.fake.emit(.treadmillConnected)
-    h.clock.now = t0 + 10 + 1799
-    h.state.tick()
+    for hours in 1...10 {
+        h.clock.now = t0 + TimeInterval(hours * 3600)
+        h.state.tick()
+    }
     #expect(h.state.beltState == .paused)
-    h.clock.now = t0 + 10 + 1800
-    h.state.tick()
-    #expect(h.state.beltState == .idle)
-    #expect(h.state.allWalks().first?.distanceMeters == 500)
+    #expect(h.state.totals?.distanceMeters == 500)
     #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aWalkAfterAStopAndARelaunchCountsOnlyTheNewPart() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillStopped)
+    h.beltReading(speed: 0, distance: 505, elapsed: 301)
+    #expect(h.state.beltState == .idle)
+
+    // The app quits and starts again. This treadmill's counters carry on after a stop.
+    let relaunched = Harness(container: h.container)
+    relaunched.fake.emit(.treadmillConnected)
+    relaunched.beltReading(speed: 400, distance: 520, elapsed: 310)
+    #expect(relaunched.state.totals?.distanceMeters == 15)
+    #expect(relaunched.state.totals?.movingSeconds == 9)
 }
 
 /// Collects what `connectShortcuts` registers, instead of taking over real global keys.
