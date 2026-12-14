@@ -36,11 +36,18 @@ import TreadmillCore
     #expect(quit?.keyEquivalentModifierMask == .command)
 }
 
-@Test @MainActor func rightClickMenuOffersEachViewThenQuit() {
-    let menu = StatusItemMenu(mainWindow: MainWindowModel()).makeMenu()
-    #expect(menu.items.map(\.title) == ["Now", "History", "Settings…", "", "Quit Strider"])
+@Test @MainActor func rightClickMenuOffersEachViewThenUpdatesThenQuit() {
+    let menu = StatusItemMenu(mainWindow: MainWindowModel(), updates: Updates(feedURL: nil)).makeMenu()
+    #expect(menu.items.map(\.title) == ["Now", "History", "Settings…", "", "Check for Updates…", "", "Quit Strider"])
     #expect(menu.items.prefix(3).map { $0.representedObject as? MainTab } == [.now, .history, .settings])
     #expect(menu.items.last?.action == #selector(NSApplication.terminate(_:)))
+}
+
+/// A copy that can't update itself shows Check for Updates… greyed out rather than offering something that does nothing.
+@Test @MainActor func rightClickMenuGreysOutUpdatesWhenTheyAreOff() {
+    let menu = StatusItemMenu(mainWindow: MainWindowModel(), updates: Updates(feedURL: nil)).makeMenu()
+    let check = menu.items.first { $0.title == "Check for Updates…" }
+    #expect(check?.isEnabled == false)
 }
 
 /// Counts how often the main window says the Find search should stop.
