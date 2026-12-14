@@ -64,6 +64,8 @@ struct FindDevicesView: View {
                 }
             }
         }
+        // Without this, the divider under the In use row starts at its "In use" label instead of the row's edge.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         if row.status == .chosenAsOtherKind {
             content
                 .foregroundStyle(.secondary)
