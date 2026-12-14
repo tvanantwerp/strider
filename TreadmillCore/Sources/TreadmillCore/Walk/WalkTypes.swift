@@ -116,12 +116,12 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     var strapSteps = StrapStepAccumulator()
     /// True once a treadmill reading in this walk has included a step count.
     ///
-    /// Nil in walks saved before this was noted, and in walks where it hasn't happened yet.
-    var treadmillSentSteps: Bool?
+    /// Nil only in a walk in progress saved by an earlier version, before this was noted.
+    var treadmillSentSteps: Bool? = false
     /// True once the strap has sent a cadence during this walk. Straps that send heart rate only never do.
     ///
-    /// Nil in walks saved before this was noted, and in walks where it hasn't happened yet.
-    var strapSentCadence: Bool?
+    /// Nil only in a walk in progress saved by an earlier version, before this was noted.
+    var strapSentCadence: Bool? = false
     var heartRateSum = 0
     var heartRateCount = 0
     var maxHeartRate: Int?

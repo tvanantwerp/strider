@@ -19,6 +19,7 @@ final class Walk {
     var strapSteps: Int?
     var stepsDisagreed: Bool
     /// Whether the treadmill sent a step count during the walk. Nil for walks saved before the app noted it.
+    /// Use `treadmillCounted`, which knows what nil means.
     var treadmillCountedSteps: Bool?
     var averageHeartRate: Int?
     var maxHeartRate: Int?
@@ -53,9 +54,15 @@ final class Walk {
         maxHeartRate = totals.maxHeartRate
     }
 
+    /// Whether the treadmill sent a step count during the walk.
+    ///
+    /// Walks saved before this was noted count as yes. The only earlier version connected just to the
+    /// WalkingPad MC11, which always sends a step count, even if it's 0 at first.
+    var treadmillCounted: Bool { treadmillCountedSteps ?? true }
+
     /// The walk's step counts, with nil for any count it doesn't have.
     var steps: StepSummary {
-        StepSummary(savedShown: shownSteps, treadmill: treadmillSteps, treadmillCounted: treadmillCountedSteps,
+        StepSummary(savedShown: shownSteps, treadmill: treadmillSteps, treadmillCounted: treadmillCounted,
                     strap: strapSteps, disagreed: stepsDisagreed)
     }
 
@@ -96,7 +103,7 @@ extension WalkSampleRecord {
     ///
     /// The steps are nil when the walk's treadmill didn't count steps.
     var sample: WalkSample {
-        let treadmillCounted = walk.map { $0.steps.treadmill != nil } ?? true
+        let treadmillCounted = walk?.treadmillCounted ?? true
         return WalkSample(at: at, speedHundredthsKmh: speedHundredthsKmh, distanceMeters: distanceMeters,
                           treadmillSteps: treadmillCounted ? treadmillSteps : nil, heartRate: heartRate, cadence: cadence)
     }

@@ -230,14 +230,15 @@ public struct WalkTracker: Sendable {
 
     /// Whether the treadmill has sent a step count during the walk.
     ///
-    /// A walk saved before this was noted counts as yes if it has treadmill steps.
+    /// A walk saved by an earlier version counts as yes. That version only connected to the
+    /// WalkingPad MC11, which always sends a step count, even if it's 0 at first.
     private static func treadmillCountsSteps(_ walk: ActiveWalk) -> Bool {
-        walk.treadmillSentSteps ?? ((walk.completed + walk.current).steps > 0)
+        walk.treadmillSentSteps ?? true
     }
 
     /// Whether the strap has sent a cadence during the walk.
     ///
-    /// A walk saved before this was noted counts as yes if the strap counted any steps.
+    /// A walk saved by an earlier version counts as yes if the strap counted any steps.
     private static func strapCountsSteps(_ walk: ActiveWalk) -> Bool {
         walk.strapSentCadence ?? (walk.strapSteps.steps > 0)
     }

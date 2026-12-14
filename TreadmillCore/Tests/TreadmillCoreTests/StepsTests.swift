@@ -92,13 +92,6 @@ import Foundation
     #expect(StepSummary(savedShown: 640, treadmill: 0, treadmillCounted: false, strap: 640, disagreed: false)
         == StepSummary(shown: 640, treadmill: nil, strap: 640, disagreed: false))
 }
-@Test func olderSavedWalksCountTheTreadmillWhenItHasSteps() {
-    // Walks saved before the app noted whether the treadmill counted have no answer for it.
-    #expect(StepSummary(savedShown: 11760, treadmill: 11773, treadmillCounted: nil, strap: 11760, disagreed: false)
-        == StepSummary(shown: 11760, treadmill: 11773, strap: 11760, disagreed: false))
-    #expect(StepSummary(savedShown: 0, treadmill: 0, treadmillCounted: nil, strap: nil, disagreed: false)
-        == StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false))
-}
 @Test func liveStepsFollowTheWalkInProgress() {
     let counted = StepSummary(shown: 120, treadmill: 120, strap: nil, disagreed: false)
     let none = StepSummary(shown: nil, treadmill: nil, strap: nil, disagreed: false)

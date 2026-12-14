@@ -26,10 +26,8 @@ public struct StepSummary: Equatable, Sendable {
     /// Rebuilds the step summary of a saved walk.
     ///
     /// Saved walks keep `0` where a count is missing, plus whether the treadmill counted steps.
-    /// Walks saved before that was noted have nil for `treadmillCounted`. Those count as
-    /// having treadmill steps when the treadmill's count is above zero.
-    public init(savedShown: Int, treadmill: Int, treadmillCounted: Bool?, strap: Int?, disagreed: Bool) {
-        let treadmillCount = (treadmillCounted ?? (treadmill > 0)) ? treadmill : nil
+    public init(savedShown: Int, treadmill: Int, treadmillCounted: Bool, strap: Int?, disagreed: Bool) {
+        let treadmillCount = treadmillCounted ? treadmill : nil
         self.init(
             shown: treadmillCount == nil && strap == nil ? nil : savedShown,
             treadmill: treadmillCount,
