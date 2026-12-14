@@ -378,7 +378,20 @@ enum BeltState: Equatable, Sendable {
         case .bluetooth(let availability):
             bluetooth = availability
         case .deviceSeen(let kind, let id, let name, let rssi):
-            if finding == kind { foundDevices.saw(id: id, name: name, rssi: rssi) }
+            guard finding == kind else { break }
+            foundDevices.saw(id: id, name: name, rssi: rssi)
+            saveNewName(name, of: id)
+        }
+    }
+
+    /// Saves the name a chosen device announces, when it differs from the saved one, so Settings and the Find
+    /// list agree after a device is renamed. A missing or empty name never replaces a saved one.
+    private func saveNewName(_ name: String?, of id: UUID) {
+        guard let name, !name.isEmpty else { return }
+        for kind in DeviceKind.allCases {
+            if let saved = settings[device: kind], saved.id == id, saved.name != name {
+                settings[device: kind] = SavedDevice(id: id, name: name)
+            }
         }
     }
 

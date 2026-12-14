@@ -786,3 +786,58 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     h.state.startFinding(.treadmill)
     #expect(h.state.findRows == [FindRow(id: new, name: "New", signal: nil, status: .inUse)])
 }
+
+@Test @MainActor func seeingTheChosenDeviceUnderANewNameSavesTheNewName() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "New Name"))
+    #expect(h.state.findRows.map(\.name) == ["New Name"])
+    #expect(h.fake.used.isEmpty)
+}
+
+@Test @MainActor func seeingTheDeviceChosenAsTheOtherKindUnderANewNameSavesItToo() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "New Name"))
+    #expect(h.settings.heartRateMonitor == nil)
+}
+
+@Test @MainActor func aMissingOrEmptyNameNeverBlanksTheSavedOne() {
+    let a = UUID()
+    let h = Harness(heartRateMonitor: SavedDevice(id: a, name: "HRMPro+:123456"))
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: nil, rssi: -50))
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: a, name: "", rssi: -50))
+    #expect(h.settings.heartRateMonitor == SavedDevice(id: a, name: "HRMPro+:123456"))
+}
+
+@Test @MainActor func aSightingWhenNotFindingNeverRenamesTheSavedDevice() {
+    let a = UUID()
+    let h = Harness(treadmill: SavedDevice(id: a, name: "Old Name"))
+    h.fake.emit(.deviceSeen(.treadmill, id: a, name: "New Name", rssi: -50))
+    #expect(h.settings.treadmill == SavedDevice(id: a, name: "Old Name"))
+}
+
+@Test @MainActor func leavingSettingsStopsTheSearchThroughTheAppsWiring() {
+    let h = Harness(); let model = MainWindowModel()
+    model.stopFindingWhenSettingsGoesAway(for: h.state)
+    model.tab = .settings
+    h.state.startFinding(.treadmill)
+    model.show(.now)
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
+}
+
+@Test @MainActor func closingTheWindowStopsTheSearchThroughTheAppsWiring() {
+    let h = Harness(); let model = MainWindowModel()
+    model.stopFindingWhenSettingsGoesAway(for: h.state)
+    model.tab = .settings
+    h.state.startFinding(.heartRateMonitor)
+    model.windowDidClose()
+    #expect(h.state.finding == nil)
+    #expect(h.fake.stopFindingCount == 1)
+}
