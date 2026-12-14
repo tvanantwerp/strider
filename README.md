@@ -85,6 +85,12 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 **What counts as one walk.** A walk ends when you switch the treadmill off. Pausing is just a break, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
+A walk also ends if:
+
+- the belt has stood still for 30 minutes while the treadmill is still on, so a lunch break isn't counted as part of the morning's walk. Time your Mac spends asleep doesn't count toward the 30 minutes. If you start walking again, the app starts a new walk, counting only the new distance.
+- the treadmill says it was stopped or reset. The WalkingPad MC11 has no stop button, so this is for other treadmills.
+- the treadmill's own counters go back to zero, because it has started a new session.
+
 **Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark.
 
 **The main window.** Choose **Show More…** in the panel to open it. It has three tabs:
@@ -110,9 +116,10 @@ Pretend walks are only kept in memory, so they never mix with your real history.
 
 A simulated run starts with a pretend treadmill and heart rate monitor already chosen. **Find…** in Settings lists pretend devices to choose from. Choices and other settings changes made in a simulated run aren't saved.
 
-Two more options make the pretend devices switch off after a number of seconds, to try out what happens when a walk ends or the strap drops out:
+More options change what the pretend devices do after a number of seconds, to try out what happens when a walk ends or the strap drops out:
 
 - `-simulateOffAfter 60` switches the pretend treadmill off after 60 seconds
+- `-simulateStopAfter 60` stops the pretend treadmill after 60 seconds, as if someone pressed a stop button, and keeps it on and connected with the belt still. Press Start to begin a new walk.
 - `-simulateStrapOffAfter 30` switches the pretend strap off after 30 seconds
 
 ## Running the tests
