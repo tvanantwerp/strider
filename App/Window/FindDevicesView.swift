@@ -26,30 +26,7 @@ struct FindDevicesView: View {
                 }
             }
             List(state.findRows) { row in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(row.displayName)
-                        if let detail = row.detail {
-                            Text(detail)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    switch row.status {
-                    case .inUse:
-                        Label(DeviceText.inUse, systemImage: "checkmark")
-                    case .chosenAsOtherKind:
-                        Text(DeviceText.chosenAsOther(lookingFor: kind))
-                    case .available:
-                        Button(DeviceText.chooseButton) {
-                            state.choose(row)
-                            dismiss()
-                        }
-                    }
-                }
-                .foregroundStyle(row.status == .chosenAsOtherKind ? .secondary : .primary)
-                .help(row.status == .chosenAsOtherKind ? DeviceText.chosenAsOtherHelp(lookingFor: kind) : "")
+                rowView(row)
             }
             HStack {
                 Spacer()
@@ -61,5 +38,38 @@ struct FindDevicesView: View {
         .frame(width: 380, height: 320)
         .onAppear { state.startFinding(kind) }
         .onDisappear { state.stopFinding() }
+    }
+
+    /// One device in the list. A device already chosen as the other kind is greyed out, with a tooltip saying why.
+    @ViewBuilder private func rowView(_ row: FindRow) -> some View {
+        let content = HStack {
+            VStack(alignment: .leading) {
+                Text(row.displayName)
+                if let detail = row.detail {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            switch row.status {
+            case .inUse:
+                Label(DeviceText.inUse, systemImage: "checkmark")
+            case .chosenAsOtherKind:
+                Text(DeviceText.chosenAsOther(lookingFor: kind))
+            case .available:
+                Button(DeviceText.chooseButton) {
+                    state.choose(row)
+                    dismiss()
+                }
+            }
+        }
+        if row.status == .chosenAsOtherKind {
+            content
+                .foregroundStyle(.secondary)
+                .help(DeviceText.chosenAsOtherHelp(lookingFor: kind))
+        } else {
+            content
+        }
     }
 }

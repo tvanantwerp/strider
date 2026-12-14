@@ -48,12 +48,15 @@ import TreadmillCore
     var count = 0
 }
 
-@Test @MainActor func closingTheMainWindowStopsFinding() {
-    let model = MainWindowModel(); let stops = StopCounter()
-    model.onLeaveSettings = { stops.count += 1 }
-    model.tab = .settings
-    model.windowDidClose()
-    #expect(stops.count == 1)
+/// The Find sheet only opens from Settings, but closing the window stops any search whatever tab is showing.
+@Test @MainActor func closingTheMainWindowStopsFindingOnAnyTab() {
+    for tab in [MainTab.now, .history, .settings] {
+        let model = MainWindowModel(); let stops = StopCounter()
+        model.tab = tab
+        model.onLeaveSettings = { stops.count += 1 }
+        model.windowDidClose()
+        #expect(stops.count == 1)
+    }
 }
 
 @Test @MainActor func leavingTheSettingsTabStopsFinding() {

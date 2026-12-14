@@ -66,7 +66,7 @@ struct StriderApp: App {
         let launchAtLogin = LaunchAtLogin(settings: settings, service: loginItem)
         launchAtLogin.setUpAtLaunch()
         let mainWindow = MainWindowModel()
-        mainWindow.onLeaveSettings = { [weak state] in state?.stopFinding() }
+        mainWindow.stopFindingWhenSettingsGoesAway(for: state)
         let statusItemMenu = StatusItemMenu(mainWindow: mainWindow)
         if !isHostingTests {
             state.connectShortcuts()

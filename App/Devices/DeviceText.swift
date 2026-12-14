@@ -83,9 +83,10 @@ enum DeviceText {
         "Your \(kind.other.title.lowercased())"
     }
 
-    /// The tooltip on a device already chosen as the other kind, saying why it can't be chosen.
+    /// The tooltip on a device already chosen as the other kind, saying why it can't be chosen and what to do.
     static func chosenAsOtherHelp(lookingFor kind: DeviceKind) -> String {
-        "This is already your \(kind.other.title.lowercased()). One device can't be both your treadmill and your heart rate monitor."
+        let other = kind.other.title.lowercased()
+        return "This is already your \(other), and one device can't be both. To use it here, first Forget it as your \(other)."
     }
 }
 
@@ -109,11 +110,6 @@ extension SignalStrength {
         case .unknown: "Signal unknown"
         }
     }
-}
-
-extension FoundDevice {
-    /// The device's name, or a stand-in when it doesn't announce one.
-    var displayName: String { name ?? "Unnamed device" }
 }
 
 extension FindRow {
