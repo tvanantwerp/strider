@@ -10,6 +10,10 @@ import TreadmillCore
 /// `-simulateOffAfter <seconds>` also turns the pretend treadmill and strap off that many seconds
 /// after launch, so the walk ends 2 minutes later, as when the real treadmill is switched off.
 ///
+/// `-simulateStopAfter <seconds>` instead makes the pretend treadmill act like one that stays on:
+/// that many seconds after launch it says it was stopped by the user, the belt slows to a stop,
+/// and it stays connected, sending readings at 0 every second. Starting it again clears its counters.
+///
 /// The pretend strap connects only while the app wants it, and reports skin contact.
 /// `-simulateStrapOffAfter <seconds>` makes it report no skin contact from that many seconds
 /// after launch, as if the owner took it off.
@@ -52,6 +56,10 @@ import TreadmillCore
         case stopped(readingsLeft: Int)
         case paused
         case countingDown(secondsLeft: Int)
+        /// Stopped by the user, with the belt still slowing down.
+        case stopping
+        /// Stopped by the user. Readings at 0 carry on every second.
+        case stoppedByUser
     }
 
     /// How fast the belt changes speed while walking, in 0.01 km/h per second.
@@ -71,6 +79,12 @@ import TreadmillCore
         return seconds > 0 ? seconds : nil
     }
 
+    /// The seconds given with `-simulateStopAfter`, or nil when it wasn't given.
+    static var requestedStopAfterSeconds: Int? {
+        let seconds = UserDefaults.standard.integer(forKey: "simulateStopAfter")
+        return seconds > 0 ? seconds : nil
+    }
+
     /// The seconds given with `-simulateStrapOffAfter`, or nil when it wasn't given.
     static var requestedStrapOffAfterSeconds: Int? {
         let seconds = UserDefaults.standard.integer(forKey: "simulateStrapOffAfter")
@@ -82,6 +96,7 @@ import TreadmillCore
     private let tickInterval: Duration?
     private let commandDelay: Duration
     private let offAfterSeconds: Int?
+    private let stopAfterSeconds: Int?
     private let strapOffAfterSeconds: Int?
     private var isStarted = false
     /// The treadmill to connect to. Nil means none has been chosen.
@@ -96,6 +111,8 @@ import TreadmillCore
     private var findingKind: DeviceKind?
     /// True once the pretend devices have turned off. Nothing more happens after that.
     private var isOff = false
+    /// True once the pretend treadmill has stopped itself because of `stopAfterSeconds`.
+    private var hasStoppedItself = false
     private var secondsSinceStart = 0
 
     private var phase = Phase.moving
@@ -111,6 +128,7 @@ import TreadmillCore
     ///   - tickInterval: How often the pretend devices report. Tests pass nil and call `advance()` themselves.
     ///   - commandDelay: How long a command takes to be accepted, like the real round trip.
     ///   - offAfterSeconds: When set, the pretend treadmill and strap disconnect for good after this many seconds.
+    ///   - stopAfterSeconds: When set, the pretend treadmill is stopped by the user after this many seconds, and stays connected.
     ///   - strapOffAfterSeconds: When set, the pretend strap reports no skin contact after this many seconds.
     ///   - treadmillID: The chosen treadmill, or nil when none is chosen.
     ///   - heartRateMonitorID: The chosen heart rate monitor, or nil when none is chosen.
@@ -118,6 +136,7 @@ import TreadmillCore
         tickInterval: Duration? = .seconds(1),
         commandDelay: Duration = .milliseconds(200),
         offAfterSeconds: Int? = nil,
+        stopAfterSeconds: Int? = nil,
         strapOffAfterSeconds: Int? = nil,
         treadmillID: UUID? = pretendDevices(.treadmill)[0].id,
         heartRateMonitorID: UUID? = pretendDevices(.heartRateMonitor)[0].id
@@ -125,6 +144,7 @@ import TreadmillCore
         self.tickInterval = tickInterval
         self.commandDelay = commandDelay
         self.offAfterSeconds = offAfterSeconds
+        self.stopAfterSeconds = stopAfterSeconds
         self.strapOffAfterSeconds = strapOffAfterSeconds
         self.treadmillID = treadmillID
         self.heartRateMonitorID = heartRateMonitorID
@@ -161,6 +181,9 @@ import TreadmillCore
         case .startOrResume:
             switch phase {
             case .slowingDown, .stopped, .paused:
+                phase = .countingDown(secondsLeft: Self.countdownSeconds)
+            case .stopping, .stoppedByUser:
+                clearCounters()
                 phase = .countingDown(secondsLeft: Self.countdownSeconds)
             case .moving, .countingDown:
                 break
@@ -220,6 +243,11 @@ import TreadmillCore
             setStrapConnected(false)
             return
         }
+        if let stopAfterSeconds, secondsSinceStart > stopAfterSeconds, !hasStoppedItself {
+            hasStoppedItself = true
+            if treadmillIsConnected { onEvent?(.treadmillStopped) }
+            phase = speed > 0 ? .stopping : .stoppedByUser
+        }
         switch phase {
         case .moving:
             speed = Self.step(speed, toward: targetSpeed, by: Self.rampPerSecond)
@@ -248,6 +276,12 @@ import TreadmillCore
                 walkOneSecond()
                 sendReading()
             }
+        case .stopping:
+            speed = Self.step(speed, toward: 0, by: Self.pauseRampPerSecond)
+            sendReading()
+            if speed == 0 { phase = .stoppedByUser }
+        case .stoppedByUser:
+            sendReading()
         }
         heartRate = min(110, max(90, heartRate + Int.random(in: -2...2)))
         sendStrapValues()
@@ -283,6 +317,14 @@ import TreadmillCore
         onEvent?(.sensorContact(isWorn))
         if isWorn { onEvent?(.heartRate(heartRate)) }
         onEvent?(.cadence(isWorn && speed > 0 ? 49 : 0))
+    }
+
+    /// Sets every counter back to zero, as a treadmill does when it starts again after a stop.
+    private func clearCounters() {
+        exactMeters = 0
+        exactSteps = 0
+        exactKilocalories = 0
+        elapsedSeconds = 0
     }
 
     /// Adds one second of walking at the current speed to the counters.

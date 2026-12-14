@@ -475,6 +475,43 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [])
 }
 
+@Test @MainActor func aStopFromTheTreadmillEndsTheWalkOnceTheBeltIsStill() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillStopped)
+    #expect(h.state.beltState == .moving)
+    h.beltReading(speed: 0, distance: 505, elapsed: 301)
+    #expect(h.state.beltState == .idle)
+    #expect(h.state.totals == nil)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == false)
+    #expect(walks.first?.distanceMeters == 505)
+    #expect(!h.fake.strapWanted)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aSilentTreadmillAfterReconnectingKeepsTheWalkUntil30MinutesStill() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.beltReading(speed: 0, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillDisconnected)
+    h.clock.now = t0 + 10
+    h.state.tick()
+    // A paused MC11 sends nothing after reconnecting, so the walk mustn't end after 2 minutes.
+    h.fake.emit(.treadmillConnected)
+    h.clock.now = t0 + 10 + 1799
+    h.state.tick()
+    #expect(h.state.beltState == .paused)
+    h.clock.now = t0 + 10 + 1800
+    h.state.tick()
+    #expect(h.state.beltState == .idle)
+    #expect(h.state.allWalks().first?.distanceMeters == 500)
+    #expect(h.fake.sent == [])
+}
+
 /// Collects what `connectShortcuts` registers, instead of taking over real global keys.
 @MainActor private final class ShortcutRecorder {
     var registered: [(name: KeyboardShortcuts.Name, command: @MainActor @Sendable () async -> Void)] = []

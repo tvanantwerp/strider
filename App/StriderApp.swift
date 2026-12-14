@@ -43,6 +43,7 @@ struct StriderApp: App {
             }
             link = SimulatedLink(
                 offAfterSeconds: SimulatedLink.requestedOffAfterSeconds,
+                stopAfterSeconds: SimulatedLink.requestedStopAfterSeconds,
                 strapOffAfterSeconds: SimulatedLink.requestedStrapOffAfterSeconds,
                 treadmillID: settings.treadmill?.id,
                 heartRateMonitorID: settings.heartRateMonitor?.id

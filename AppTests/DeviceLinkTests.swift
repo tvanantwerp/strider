@@ -13,3 +13,11 @@ import TreadmillCore
 func speedCheckRefusesSpeedsTheTreadmillMustNeverGet(speed: Int) {
     #expect(throws: LinkError.invalidSpeed) { try ControlCommand.setSpeed(hundredthsKmh: speed).checkSpeed() }
 }
+
+@Test func machineStatusBecomesALinkEventOnlyWhenTheAppUsesIt() {
+    #expect(LinkEvent(.targetSpeedChanged(hundredthsKmh: 480)) == .targetSpeed(480))
+    #expect(LinkEvent(.stoppedByUser) == .treadmillStopped)
+    #expect(LinkEvent(.reset) == .treadmillStopped)
+    #expect(LinkEvent(.pausedByUser) == nil)
+    #expect(LinkEvent(.other(opcode: 4)) == nil)
+}

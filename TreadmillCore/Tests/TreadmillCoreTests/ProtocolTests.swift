@@ -52,8 +52,17 @@ import Testing
     #expect(try MachineStatus.parse(Data(hex: "05e001")) == .targetSpeedChanged(hundredthsKmh: 480))
     #expect(try MachineStatus.parse(Data(hex: "059001")) == .targetSpeedChanged(hundredthsKmh: 400))
 }
+@Test func decodesStopPauseAndResetMachineStatus() throws {
+    #expect(try MachineStatus.parse(Data(hex: "0201")) == .stoppedByUser)
+    #expect(try MachineStatus.parse(Data(hex: "0202")) == .pausedByUser)
+    #expect(try MachineStatus.parse(Data(hex: "01")) == .reset)
+}
 @Test func decodesOtherMachineStatus() throws {
-    #expect(try MachineStatus.parse(Data(hex: "0202")) == .other(opcode: 2))
+    #expect(try MachineStatus.parse(Data(hex: "04")) == .other(opcode: 4))
+    #expect(try MachineStatus.parse(Data(hex: "0203")) == .other(opcode: 2))
+}
+@Test func stopOrPauseWithoutItsReasonThrows() {
+    #expect(throws: ProtocolError.self) { try MachineStatus.parse(Data(hex: "02")) }
 }
 @Test func shortTargetSpeedThrows() {
     #expect(throws: ProtocolError.self) { try MachineStatus.parse(Data(hex: "05e0")) }

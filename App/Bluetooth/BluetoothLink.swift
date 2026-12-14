@@ -341,8 +341,8 @@ import TreadmillCore
         case UUIDs.treadmillData:
             if let reading = try? TreadmillDataParser.parse(data) { onEvent?(.reading(reading)) }
         case UUIDs.machineStatus:
-            if case .targetSpeedChanged(let speed)? = try? MachineStatus.parse(data) {
-                onEvent?(.targetSpeed(speed))
+            if let status = try? MachineStatus.parse(data), let event = LinkEvent(status) {
+                onEvent?(event)
             }
         case UUIDs.controlPoint:
             guard let reply = try? ControlReply.parse(data),

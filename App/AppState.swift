@@ -322,6 +322,8 @@ enum BeltState: Equatable, Sendable {
         switch event {
         case .treadmillConnected:
             treadmillConnected = true
+            tracker.treadmillConnected(at: time)
+            record([])
         case .treadmillDisconnected:
             treadmillConnected = false
             forgetTargets()
@@ -342,6 +344,8 @@ enum BeltState: Equatable, Sendable {
             let beltWasMoving = tracker.isBeltMoving
             record(tracker.ingest(reading, at: time))
             if !beltWasMoving, tracker.isBeltMoving { strapRule.beltStartedMoving() }
+        case .treadmillStopped:
+            record(tracker.treadmillStopped(at: time))
         case .targetSpeed(let speed):
             if speed > 0 {
                 announcedTarget = speed

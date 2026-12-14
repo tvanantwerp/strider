@@ -160,7 +160,7 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     var lastSpeedHundredthsKmh: Int?
     var lastHeartRate: TimedValue?
     var lastCadence: TimedValue?
-    /// True from `treadmillDisconnected` until the next treadmill reading.
+    /// True from `treadmillDisconnected` until the treadmill connects again or sends a reading.
     var treadmillIsDisconnected = false
     /// Awake seconds counted toward the timeout before the current awake period began.
     var disconnectedAwakeSeconds: TimeInterval = 0
