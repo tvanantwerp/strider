@@ -29,6 +29,9 @@ import TreadmillCore
 /// readings arrive and commands fail. Finding reports a short, fixed list of pretend devices
 /// of one kind (see `pretendDevices(_:)`) straight away and then every second, and never
 /// connects to any of them.
+///
+/// For Copy Device Info, the pretend devices list services like the MC11's and the HRM-Pro+'s,
+/// and keep their last few messages, built from the pretend readings in the real format.
 @MainActor final class SimulatedLink: DeviceLink {
     /// A nearby device the simulated link pretends to see while finding.
     struct PretendDevice: Equatable {
@@ -154,6 +157,8 @@ import TreadmillCore
     private var exactKilocalories = 0.0
     private var elapsedSeconds = 0
     private var heartRate = 100
+    /// What Copy Device Info shows for each pretend device, made when it first connects.
+    private var details: [DeviceKind: DeviceDetails] = [:]
 
     /// - Parameters:
     ///   - tickInterval: How often the pretend devices report. Tests pass nil and call `advance()` themselves.
@@ -205,15 +210,30 @@ import TreadmillCore
         try command.checkSpeed()
         guard treadmillIsConnected else { throw .notConnected }
         try? await Task.sleep(for: commandDelay)
+        let bytes = command.bytes
+        details[.treadmill]?.noteSent(bytes, to: "2AD9")
+        do throws(LinkError) {
+            try carryOut(command)
+            noteReply(to: bytes, result: .success)
+        } catch {
+            if case .rejected(let result) = error { noteReply(to: bytes, result: result) }
+            throw error
+        }
+    }
+
+    /// Does what the pretend treadmill does with `command`. Throws `.rejected` when it refuses.
+    private func carryOut(_ command: ControlCommand) throws(LinkError) {
         switch command {
         case .requestControl:
             break
         case .setSpeed(let hundredthsKmh):
             guard phase == .moving else { return }
             targetSpeed = hundredthsKmh
+            noteStatus([0x05, UInt8(hundredthsKmh & 0xFF), UInt8(hundredthsKmh >> 8)])
             onEvent?(.targetSpeed(hundredthsKmh))
         case .pause:
             guard phase == .moving else { return }
+            noteStatus([0x02, 0x02])
             phase = .slowingDown
             onEvent?(.treadmillPaused)
         case .startOrResume:
@@ -255,10 +275,12 @@ import TreadmillCore
         case .treadmill:
             setTreadmillConnected(false)
             treadmillID = id
+            details[.treadmill] = nil
             if isStarted { setTreadmillConnected(true) }
         case .heartRateMonitor:
             setStrapConnected(false)
             heartRateMonitorID = id
+            details[.heartRateMonitor] = nil
             setStrapConnected(strapWanted)
         }
     }
@@ -273,6 +295,11 @@ import TreadmillCore
             setStrapConnected(false)
             heartRateMonitorID = nil
         }
+        details[kind] = nil
+    }
+
+    func details(of kind: DeviceKind) -> DeviceDetails? {
+        details[kind]
     }
 
     /// Moves the pretend world forward by one second and sends that second's events.
@@ -287,7 +314,10 @@ import TreadmillCore
         }
         if let stopAfterSeconds, secondsSinceStart > stopAfterSeconds, !hasStoppedItself {
             hasStoppedItself = true
-            if treadmillIsConnected { onEvent?(.treadmillStopped) }
+            if treadmillIsConnected {
+                noteStatus([0x02, 0x01])
+                onEvent?(.treadmillStopped)
+            }
             phase = speed > 0 ? .stopping : .stoppedByUser
         }
         switch phase {
@@ -314,7 +344,10 @@ import TreadmillCore
                 phase = .moving
                 speed = Self.resumeSpeed
                 targetSpeed = Self.resumeSpeed
-                if treadmillIsConnected { onEvent?(.treadmillStarted) }
+                if treadmillIsConnected {
+                    noteStatus([0x04])
+                    onEvent?(.treadmillStarted)
+                }
                 elapsedSeconds += 1
                 walkOneSecond()
                 sendReading()
@@ -335,6 +368,8 @@ import TreadmillCore
     private func setTreadmillConnected(_ connected: Bool) {
         guard connected != treadmillIsConnected else { return }
         treadmillIsConnected = connected
+        if connected, details[.treadmill] == nil { details[.treadmill] = pretendTreadmillDetails() }
+        details[.treadmill]?.isBluetoothConnected = connected
         onEvent?(connected ? .treadmillConnected : .treadmillDisconnected)
     }
 
@@ -342,6 +377,8 @@ import TreadmillCore
     private func setStrapConnected(_ connected: Bool) {
         guard connected != strapIsConnected else { return }
         strapIsConnected = connected
+        if connected, details[.heartRateMonitor] == nil { details[.heartRateMonitor] = pretendStrapDetails() }
+        details[.heartRateMonitor]?.isBluetoothConnected = connected
         onEvent?(connected ? .strapConnected : .strapDisconnected)
     }
 
@@ -357,9 +394,19 @@ import TreadmillCore
     private func sendStrapValues() {
         guard strapIsConnected else { return }
         let isWorn = strapOffAfterSeconds.map { secondsSinceStart <= $0 } ?? true
+        // Flags: the strap reports skin contact (bit 2), and has it (bit 1). Then the heart rate in 1 byte.
+        details[.heartRateMonitor]?.noteReceived(Data([isWorn ? 0x06 : 0x04, UInt8(heartRate)]), from: "2A37")
         onEvent?(.sensorContact(isWorn))
         if isWorn { onEvent?(.heartRate(heartRate)) }
-        if strapSendsSteps { onEvent?(.cadence(isWorn && speed > 0 ? 49 : 0)) }
+        if strapSendsSteps {
+            let isWalking = isWorn && speed > 0
+            let cadence = isWalking ? 49 : 0
+            // No flags, then speed in 1/256 m/s (2 bytes) and cadence (1 byte).
+            let metersPerSecond256 = isWalking ? speed * 256 / 360 : 0
+            details[.heartRateMonitor]?.noteReceived(
+                Data([0x00] + Self.littleEndian(metersPerSecond256, bytes: 2) + [UInt8(cadence)]), from: "2A53")
+            onEvent?(.cadence(cadence))
+        }
     }
 
     /// Sets every counter back to zero, as a treadmill does when it starts again after a stop.
@@ -382,13 +429,81 @@ import TreadmillCore
     /// Sends the counters the way the treadmill reports them, distance in 10 m jumps, if the treadmill is connected.
     private func sendReading() {
         guard treadmillIsConnected else { return }
-        onEvent?(.reading(TreadmillReading(
+        let reading = TreadmillReading(
             speedHundredthsKmh: speed,
             distanceMeters: Int(exactMeters) / 10 * 10,
             kilocalories: Int(exactKilocalories),
             elapsedSeconds: elapsedSeconds,
             steps: treadmillSendsSteps ? Int(exactSteps) : nil
-        )))
+        )
+        details[.treadmill]?.noteReceived(Self.treadmillData(reading), from: "2ACD")
+        onEvent?(.reading(reading))
+    }
+
+    /// Keeps the pretend control point's reply to the command in `bytes`, with its result, for Copy Device Info.
+    private func noteReply(to bytes: Data, result: ControlResult) {
+        details[.treadmill]?.noteReceived(Data([0x80, bytes[bytes.startIndex], result.rawValue]), from: "2AD9")
+    }
+
+    /// Keeps a pretend Fitness Machine Status message for Copy Device Info.
+    private func noteStatus(_ bytes: [UInt8]) {
+        details[.treadmill]?.noteReceived(Data(bytes), from: "2ADA")
+    }
+
+    /// The Treadmill Data message the MC11 would send for `reading`: speed, distance, calories,
+    /// elapsed time, and KingSmith's own step count when there is one.
+    private static func treadmillData(_ reading: TreadmillReading) -> Data {
+        let flags = 0x0484 | (reading.steps == nil ? 0 : 0x2000)
+        var bytes = littleEndian(flags, bytes: 2)
+        bytes += littleEndian(reading.speedHundredthsKmh, bytes: 2)
+        bytes += littleEndian(reading.distanceMeters, bytes: 3)
+        bytes += littleEndian(reading.kilocalories, bytes: 2) + [0, 0, 0]  // calories per hour and per minute
+        bytes += littleEndian(reading.elapsedSeconds, bytes: 2)
+        if let steps = reading.steps { bytes += littleEndian(steps, bytes: 3) }
+        return Data(bytes)
+    }
+
+    private static func littleEndian(_ value: Int, bytes count: Int) -> [UInt8] {
+        (0..<count).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }
+    }
+
+    /// Services like the MC11's, and the speed range and features it reports (see docs/hardware-notes.md).
+    private func pretendTreadmillDetails() -> DeviceDetails {
+        var details = DeviceDetails(name: treadmillID.flatMap { Self.pretendName(.treadmill, id: $0) })
+        details.setServices(["1800", "180A", "1826", "FFF0"])
+        details.setCharacteristics([.init(uuid: "2A00", properties: .read), .init(uuid: "2A01", properties: .read)], ofService: "1800")
+        details.setCharacteristics([.init(uuid: "2A24", properties: .read), .init(uuid: "2A26", properties: .read)], ofService: "180A")
+        details.setCharacteristics([
+            .init(uuid: "2ACC", properties: .read),
+            .init(uuid: "2ACD", properties: .notify),
+            .init(uuid: "2AD3", properties: [.read, .notify]),
+            .init(uuid: "2AD4", properties: .read),
+            .init(uuid: "2AD5", properties: .read),
+            .init(uuid: "2AD7", properties: .read),
+            .init(uuid: "2AD9", properties: [.write, .indicate]),
+            .init(uuid: "2ADA", properties: .notify),
+        ], ofService: "1826")
+        details.setCharacteristics([
+            .init(uuid: "FFF1", properties: .notify), .init(uuid: "FFF2", properties: .writeWithoutReply),
+        ], ofService: "FFF0")
+        details.noteReceived(Data([0x44, 0x12, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]), from: "2ACC")
+        details.noteReceived(Data([0x64, 0x00, 0xB0, 0x04, 0x0A, 0x00]), from: "2AD4")
+        return details
+    }
+
+    /// Services like a heart rate strap's, with cadence only when the pretend strap counts steps.
+    private func pretendStrapDetails() -> DeviceDetails {
+        var details = DeviceDetails(name: heartRateMonitorID.flatMap { Self.pretendName(.heartRateMonitor, id: $0) })
+        details.setServices(strapSendsSteps ? ["180D", "1814", "180F"] : ["180D", "180F"])
+        details.setCharacteristics([.init(uuid: "2A37", properties: .notify), .init(uuid: "2A38", properties: .read)], ofService: "180D")
+        details.setCharacteristics([.init(uuid: "2A53", properties: .notify), .init(uuid: "2A54", properties: .read)], ofService: "1814")
+        details.setCharacteristics([.init(uuid: "2A19", properties: [.read, .notify])], ofService: "180F")
+        return details
+    }
+
+    /// The name of the pretend device of `kind` with `id`, or nil if there is none.
+    private static func pretendName(_ kind: DeviceKind, id: UUID) -> String? {
+        pretendDevices(kind).first { $0.id == id }?.name
     }
 
     private static func step(_ value: Int, toward target: Int, by amount: Int) -> Int {

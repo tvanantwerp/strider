@@ -115,4 +115,7 @@ extension ControlCommand {
     func useDevice(_ kind: DeviceKind, id: UUID)
     /// Drops the device of `kind` and stops reconnecting to it. Never sends a command.
     func forgetDevice(_ kind: DeviceKind)
+    /// What the link has learned about the chosen device of `kind` since the app opened, for Copy Device Info.
+    /// Nil until it first connects. Kept after it disconnects, and cleared when another device is chosen or it is forgotten.
+    func details(of kind: DeviceKind) -> DeviceDetails?
 }

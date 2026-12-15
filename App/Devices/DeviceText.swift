@@ -75,6 +75,18 @@ enum DeviceText {
 
     static let forgetExplanation = "Strider disconnects from it and stops connecting to it. You can choose it again with Find…"
 
+    /// The label of the Copy Device Info row in Settings.
+    static let copyInfoTitle = "Device info"
+    static let copyInfoButton = "Copy Device Info"
+
+    /// The line under the Copy Device Info row: what it copies, or that it was copied.
+    static func copyInfoDetail(copied: Bool) -> String {
+        copied
+            ? "Copied. Paste it into your bug report."
+            : "Copies device names, what your devices support and their last few messages, including a few seconds of "
+                + "readings and heart rate. Not your walk history or settings."
+    }
+
     /// The mark beside the device already chosen, in the Find list.
     static let inUse = "In use"
 
