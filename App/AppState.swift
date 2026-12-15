@@ -193,12 +193,13 @@ enum BeltState: Equatable, Sendable {
     ///
     /// Choosing a different treadmill ends any walk in progress, with its totals so far, before the new
     /// treadmill connects. Otherwise the new treadmill would look like the old one reconnecting, and its
-    /// session could be added to the old walk.
+    /// session could be added to the old walk. "Different" means different from the treadmill the walk is
+    /// on, not the one in settings, so forgetting a treadmill and choosing it again keeps its walk going.
     func choose(_ row: FindRow) {
         guard let kind = finding else { return }
         let status = FindRow.status(of: row.id, chosenID: settings[device: kind]?.id, otherKindID: settings[device: kind.other]?.id)
         if status == .available {
-            if kind == .treadmill {
+            if kind == .treadmill, row.id != tracker.treadmillID {
                 record(tracker.treadmillChanged(at: now()))
                 updateStrapConnection()
             }

@@ -968,3 +968,13 @@ private func trackerWalkingOnA() -> WalkTracker {
     var ended = trackerAfterTimeout(on: treadmillA)
     #expect(ended.treadmillChanged(at: t0 + 200) == [])
 }
+
+@Test func theTreadmillIDIsTheOneThatConnectedMostRecently() {
+    var tracker = WalkTracker()
+    #expect(tracker.treadmillID == nil)
+    tracker.treadmillConnected(id: treadmillA, at: t0)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    #expect(tracker.treadmillID == treadmillA)
+    tracker.treadmillConnected(id: treadmillB, at: t0 + 2)
+    #expect(tracker.treadmillID == treadmillB)
+}
