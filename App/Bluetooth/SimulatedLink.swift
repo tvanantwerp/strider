@@ -344,7 +344,10 @@ import TreadmillCore
                 phase = .moving
                 speed = Self.resumeSpeed
                 targetSpeed = Self.resumeSpeed
-                if treadmillIsConnected { onEvent?(.treadmillStarted) }
+                if treadmillIsConnected {
+                    noteStatus([0x04])
+                    onEvent?(.treadmillStarted)
+                }
                 elapsedSeconds += 1
                 walkOneSecond()
                 sendReading()
