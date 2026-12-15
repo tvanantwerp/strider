@@ -83,7 +83,7 @@ The treadmill only accepts one Bluetooth connection at a time, so close KingSmit
 
 After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's doing, not the app's.
 
-After a pause, the treadmill won't start again until the belt has stopped and a second or two has passed. If you press Resume before then, Strider waits and resumes the belt as soon as the treadmill is ready. The panel says it's waiting, and **Cancel Resume** keeps the belt paused instead.
+After a pause, the treadmill won't start again until the belt has stopped and a second or two has passed. If you press Resume before then, Strider waits and resumes the belt as soon as the treadmill is ready. The panel says it's waiting, and **Cancel Resume** keeps the belt paused instead. The button stays **Cancel Resume** until the belt moves. Strider stops waiting, and sends nothing, if the treadmill says it stopped or reset, or your Mac goes to sleep.
 
 **What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
