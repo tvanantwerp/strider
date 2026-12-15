@@ -6,10 +6,17 @@ import TreadmillCore
 ///
 /// Connecting, reconnecting and subscribing never write to the treadmill's control point.
 /// The only write is in `send(_:)`, which only owner actions call. Nothing in this class calls it.
-/// On connecting, it also reads the treadmill's speed range and features once, for Copy Device Info.
+///
+/// On connecting, it first finds the services Strider uses and switches on their messages. Only once
+/// every one of those has answered does it list the device's other services and, for the treadmill,
+/// read its speed range and features once. That extra work is only for Copy Device Info, so it
+/// never holds up connecting.
 @MainActor final class BluetoothLink: NSObject, DeviceLink {
     /// The Bluetooth identifiers this link uses.
     @MainActor private enum UUIDs {
+        static let fitnessMachine = CBUUID(string: "1826")
+        static let heartRateService = CBUUID(string: "180D")
+        static let runningSpeedAndCadence = CBUUID(string: "1814")
         static let treadmillData = CBUUID(string: "2ACD")
         static let controlPoint = CBUUID(string: "2AD9")
         static let machineStatus = CBUUID(string: "2ADA")
@@ -18,16 +25,33 @@ import TreadmillCore
         static let heartRate = CBUUID(string: "2A37")
         static let cadence = CBUUID(string: "2A53")
 
-        /// The characteristics whose messages Strider switches on, for each kind of device.
-        static func subscriptions(_ kind: DeviceKind) -> Set<CBUUID> {
+        /// The characteristics whose messages Strider switches on, by the standard service they must be in,
+        /// for each kind of device. The same IDs repeated in a maker's own service are left alone.
+        static func subscriptions(_ kind: DeviceKind) -> [CBUUID: Set<CBUUID>] {
             switch kind {
-            case .treadmill: [treadmillData, controlPoint, machineStatus]
-            case .heartRateMonitor: [heartRate, cadence]
+            case .treadmill: [fitnessMachine: [treadmillData, controlPoint, machineStatus]]
+            case .heartRateMonitor: [heartRateService: [heartRate], runningSpeedAndCadence: [cadence]]
             }
         }
 
-        /// What the treadmill says about itself, read once on connecting, only for Copy Device Info.
+        /// What the treadmill says about itself in the Fitness Machine service, read once on connecting,
+        /// only for Copy Device Info.
         static let selfDescription: Set<CBUUID> = [machineFeature, supportedSpeedRange]
+
+        /// Whether `characteristic` is one of the treadmill's self-description values in the Fitness Machine service.
+        static func isSelfDescription(_ characteristic: CBCharacteristic) -> Bool {
+            characteristic.service?.uuid == fitnessMachine && selfDescription.contains(characteristic.uuid)
+        }
+    }
+
+    /// What a connection still waits for before Strider learns the rest of the device for Copy Device Info.
+    private struct Setup {
+        /// The services Strider uses whose characteristics haven't been found yet.
+        var servicesLeft: Set<CBUUID>
+        /// The characteristics whose messages Strider asked to switch on, and that haven't answered yet.
+        var subscriptionsLeft: Set<CBUUID> = []
+        /// True once the rest has been asked for, so it is only asked for once per connection.
+        var isDone = false
     }
 
     private static let replyTimeout: Duration = .seconds(3)
@@ -74,6 +98,8 @@ import TreadmillCore
     private var session = ControlSession()
     /// What has been learned about each chosen device, for Copy Device Info.
     private var details: [DeviceKind: DeviceDetails] = [:]
+    /// How far each connected device has got in switching on the messages Strider uses.
+    private var setup: [DeviceKind: Setup] = [:]
 
     private var pendingReply: PendingReply?
     private var nextReplyID = 0
@@ -316,6 +342,8 @@ import TreadmillCore
 
     /// Reports the strap's drop if it was connected.
     private func markStrapDisconnected() {
+        details[.heartRateMonitor]?.isBluetoothConnected = false
+        setup[.heartRateMonitor] = nil
         guard strapIsConnected else { return }
         strapIsConnected = false
         onEvent?(.strapDisconnected)
@@ -323,6 +351,8 @@ import TreadmillCore
 
     /// Clears everything tied to the treadmill connection, and reports the drop if it was connected.
     private func markTreadmillDisconnected() {
+        details[.treadmill]?.isBluetoothConnected = false
+        setup[.treadmill] = nil
         treadmillDrops += 1
         controlPoint = nil
         session.connectionLost()
@@ -358,8 +388,34 @@ import TreadmillCore
     private func startDetails(of peripheral: CBPeripheral, as kind: DeviceKind) {
         var known = details[kind] ?? DeviceDetails()
         if let name = peripheral.name, !name.isEmpty { known.name = name }
+        known.isBluetoothConnected = true
         details[kind] = known
+        setup[kind] = nil
         peripheral.discoverServices(nil)
+    }
+
+    /// Once the services Strider uses have been found and every message it asked for has answered,
+    /// reads the treadmill's self-description and lists the characteristics of the other services.
+    ///
+    /// Waiting keeps the extra requests, which are only for Copy Device Info, from queueing ahead of
+    /// the ones that make the device count as connected.
+    private func learnTheRestIfReady(of peripheral: CBPeripheral, as kind: DeviceKind) {
+        guard let progress = setup[kind], !progress.isDone,
+              progress.servicesLeft.isEmpty, progress.subscriptionsLeft.isEmpty
+        else { return }
+        setup[kind]?.isDone = true
+        let services = peripheral.services ?? []
+        if kind == .treadmill {
+            let fitnessMachine = services.first { $0.uuid == UUIDs.fitnessMachine }
+            for characteristic in fitnessMachine?.characteristics ?? []
+            where UUIDs.isSelfDescription(characteristic) && characteristic.properties.contains(.read) {
+                peripheral.readValue(for: characteristic)
+            }
+        }
+        let used = UUIDs.subscriptions(kind)
+        for service in services where used[service.uuid] == nil {
+            peripheral.discoverCharacteristics(nil, for: service)
+        }
     }
 
     /// Reports the device's name, if it has one, so the app can remember it.
@@ -496,44 +552,64 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
 }
 
 extension BluetoothLink: @MainActor CBPeripheralDelegate {
+    /// Lists the services for the report, and asks first for the characteristics of only the ones Strider uses.
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard let kind = kind(of: peripheral) else { return }
+        if let error {
+            details[kind]?.noteServicesFailed(error.localizedDescription)
+            return
+        }
         let services = peripheral.services ?? []
         details[kind]?.setServices(services.map(\.uuid.uuidString))
-        for service in services {
+        let used = services.filter { UUIDs.subscriptions(kind)[$0.uuid] != nil }
+        setup[kind] = Setup(servicesLeft: Set(used.map(\.uuid)))
+        for service in used {
             peripheral.discoverCharacteristics(nil, for: service)
         }
+        learnTheRestIfReady(of: peripheral, as: kind)
     }
 
+    /// Lists the characteristics for the report, and switches on the messages Strider uses from a service it uses.
     func peripheral(
         _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?
     ) {
         guard let kind = kind(of: peripheral) else { return }
-        let characteristics = service.characteristics ?? []
-        details[kind]?.setCharacteristics(
-            characteristics.map {
-                .init(uuid: $0.uuid.uuidString, properties: CharacteristicProperties(rawValue: $0.properties.rawValue))
-            },
-            ofService: service.uuid.uuidString
-        )
-        for characteristic in characteristics {
-            if UUIDs.subscriptions(kind).contains(characteristic.uuid) {
-                // Turns on notifications or indications. This is not a write to the control point.
-                peripheral.setNotifyValue(true, for: characteristic)
-            } else if kind == .treadmill, UUIDs.selfDescription.contains(characteristic.uuid),
-                      characteristic.properties.contains(.read) {
-                peripheral.readValue(for: characteristic)
-            }
+        if let error {
+            details[kind]?.noteCharacteristicsFailed(ofService: service.uuid.uuidString, reason: error.localizedDescription)
+        } else {
+            let characteristics = service.characteristics ?? []
+            details[kind]?.setCharacteristics(
+                characteristics.map {
+                    .init(uuid: $0.uuid.uuidString, properties: CharacteristicProperties(rawValue: $0.properties.rawValue))
+                },
+                ofService: service.uuid.uuidString
+            )
         }
+        guard setup[kind]?.servicesLeft.remove(service.uuid) != nil else { return }
+        let wanted = UUIDs.subscriptions(kind)[service.uuid] ?? []
+        for characteristic in service.characteristics ?? [] where wanted.contains(characteristic.uuid) {
+            setup[kind]?.subscriptionsLeft.insert(characteristic.uuid)
+            // Turns on notifications or indications. This is not a write to the control point.
+            peripheral.setNotifyValue(true, for: characteristic)
+        }
+        learnTheRestIfReady(of: peripheral, as: kind)
     }
 
     /// Reports the treadmill connected once its readings are switched on, and allows commands only
     /// while the control point's indications are on. Without them no reply arrives, so a command
     /// could act on the belt and still look failed, inviting a second press.
+    ///
+    /// Once every message Strider asked for has answered, it learns the rest of the device for the report.
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?
     ) {
-        guard peripheral.identifier == treadmill?.identifier else { return }
+        guard let kind = kind(of: peripheral) else { return }
+        defer {
+            if setup[kind]?.subscriptionsLeft.remove(characteristic.uuid) != nil {
+                learnTheRestIfReady(of: peripheral, as: kind)
+            }
+        }
+        guard kind == .treadmill, characteristic.service?.uuid == UUIDs.fitnessMachine else { return }
         if characteristic.uuid == UUIDs.treadmillData {
             if error == nil, characteristic.isNotifying, !treadmillIsConnected {
                 treadmillIsConnected = true
@@ -553,7 +629,13 @@ extension BluetoothLink: @MainActor CBPeripheralDelegate {
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?
     ) {
-        guard error == nil, let data = characteristic.value else { return }
+        if let error {
+            if kind(of: peripheral) == .treadmill, UUIDs.isSelfDescription(characteristic) {
+                details[.treadmill]?.noteReadFailed(characteristic.uuid.uuidString, reason: error.localizedDescription)
+            }
+            return
+        }
+        guard let data = characteristic.value else { return }
         if let kind = kind(of: peripheral) { details[kind]?.noteReceived(data, from: characteristic.uuid.uuidString) }
         handleValue(data, from: characteristic.uuid)
     }
