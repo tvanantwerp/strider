@@ -35,8 +35,8 @@ public enum DeviceKind: String, CaseIterable, Identifiable, Sendable {
     private static let longSuffix = "-0000-1000-8000-00805F9B34FB"
 
     /// The 4-letter form of a standard Bluetooth ID, such as "1826", in capitals. Other IDs are just put in capitals.
-    static func shortForm(_ service: String) -> String {
-        let upper = service.uppercased()
+    static func shortForm(_ uuid: String) -> String {
+        let upper = uuid.uppercased()
         if upper.count == 36, upper.hasPrefix("0000"), upper.hasSuffix(longSuffix) {
             return String(upper.dropFirst(4).prefix(4))
         }

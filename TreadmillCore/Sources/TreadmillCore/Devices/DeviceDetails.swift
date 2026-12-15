@@ -84,11 +84,15 @@ public struct DeviceDetails: Equatable, Sendable {
 
     public struct Service: Equatable, Sendable {
         public var uuid: String
-        public var characteristics: [Characteristic]
+        /// The service's characteristics, or nil until the device has listed them.
+        public var characteristics: [Characteristic]?
+        /// Why the device couldn't list the characteristics, if it couldn't.
+        public var problem: String?
 
-        public init(uuid: String, characteristics: [Characteristic]) {
+        public init(uuid: String, characteristics: [Characteristic]? = nil, problem: String? = nil) {
             self.uuid = DeviceKind.shortForm(uuid)
             self.characteristics = characteristics
+            self.problem = problem
         }
     }
 
@@ -97,8 +101,14 @@ public struct DeviceDetails: Equatable, Sendable {
 
     /// The name the device gives over Bluetooth, or nil if it gives none.
     public var name: String?
+    /// True while the Bluetooth connection is up, even if Strider hasn't switched its readings on yet.
+    public var isBluetoothConnected = false
     /// The device's services, in the order it listed them.
     public private(set) var services: [Service] = []
+    /// Why the device couldn't list its services the last time Strider asked, or nil if it could.
+    public private(set) var servicesProblem: String?
+    /// Why reading a characteristic failed, by its ID, until a value arrives from it.
+    public private(set) var readProblems: [String: String] = [:]
     /// The last few messages for each characteristic, by its ID.
     public private(set) var messages: [String: RecentMessages] = [:]
 
@@ -106,26 +116,58 @@ public struct DeviceDetails: Equatable, Sendable {
         self.name = name
     }
 
-    /// Replaces the list of services, with no characteristics yet. Messages are kept.
+    /// Replaces the list of services, with their characteristics not found yet. Messages are kept.
     public mutating func setServices(_ uuids: [String]) {
-        services = uuids.map { Service(uuid: $0, characteristics: []) }
+        services = uuids.map { Service(uuid: $0) }
+        servicesProblem = nil
+    }
+
+    /// Notes that the device couldn't list its services. Any services found before are kept.
+    public mutating func noteServicesFailed(_ reason: String) {
+        servicesProblem = reason
     }
 
     /// Sets the characteristics of the service with ID `service`. Does nothing for a service not in the list.
     public mutating func setCharacteristics(_ characteristics: [Characteristic], ofService service: String) {
-        let id = DeviceKind.shortForm(service)
-        guard let index = services.firstIndex(where: { $0.uuid == id }) else { return }
+        guard let index = index(ofService: service) else { return }
         services[index].characteristics = characteristics
+        services[index].problem = nil
+    }
+
+    /// Notes that the device couldn't list the characteristics of the service with ID `service`.
+    public mutating func noteCharacteristicsFailed(ofService service: String, reason: String) {
+        guard let index = index(ofService: service) else { return }
+        services[index].problem = reason
+    }
+
+    /// The service with ID `uuid`, or nil if the device hasn't listed it.
+    public func service(_ uuid: String) -> Service? {
+        index(ofService: uuid).map { services[$0] }
+    }
+
+    /// The characteristic with ID `uuid` in the service with ID `service`, or nil if it isn't known there.
+    ///
+    /// Makers sometimes repeat a standard characteristic in their own service, so where it is matters.
+    public func characteristic(_ uuid: String, inService service: String) -> Characteristic? {
+        let id = DeviceKind.shortForm(uuid)
+        return self.service(service)?.characteristics?.first { $0.uuid == id }
     }
 
     /// Whether any service offers the characteristic with ID `characteristic`.
     public func offers(_ characteristic: String) -> Bool {
         let id = DeviceKind.shortForm(characteristic)
-        return services.contains { $0.characteristics.contains { $0.uuid == id } }
+        return services.contains { $0.characteristics?.contains { $0.uuid == id } ?? false }
     }
 
+    /// Keeps a message from the characteristic, and forgets any earlier failure to read it.
     public mutating func noteReceived(_ bytes: Data, from characteristic: String) {
+        readProblems[DeviceKind.shortForm(characteristic)] = nil
         note(LoggedMessage(.received, bytes), for: characteristic)
+    }
+
+    /// Notes that reading the characteristic failed, and why.
+    public mutating func noteReadFailed(_ characteristic: String, reason: String) {
+        readProblems[DeviceKind.shortForm(characteristic)] = reason
     }
 
     public mutating func noteSent(_ bytes: Data, to characteristic: String) {
@@ -135,6 +177,11 @@ public struct DeviceDetails: Equatable, Sendable {
     /// The newest message received from the characteristic with ID `characteristic`, or nil if none has arrived.
     public func latestReceived(from characteristic: String) -> Data? {
         messages[DeviceKind.shortForm(characteristic)]?.all.last { $0.direction == .received }?.bytes
+    }
+
+    private func index(ofService uuid: String) -> Int? {
+        let id = DeviceKind.shortForm(uuid)
+        return services.firstIndex { $0.uuid == id }
     }
 
     private mutating func note(_ message: LoggedMessage, for characteristic: String) {

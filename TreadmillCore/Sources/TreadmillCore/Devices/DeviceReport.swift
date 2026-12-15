@@ -3,7 +3,8 @@ import Foundation
 /// The plain text that Copy Device Info puts on the clipboard, for pasting into a bug report.
 ///
 /// It holds the app and macOS versions, and for each chosen device its Bluetooth name, what it
-/// offers and its last few messages as hex. It never holds walks, settings or the Mac's
+/// offers and its last few messages as hex. Those messages include a few seconds of the
+/// treadmill's readings and the heart rate. It never holds walk history, settings or the Mac's
 /// Bluetooth IDs for the devices.
 public enum DeviceReport {
     /// One chosen (or not chosen) device, as the report needs it.
@@ -51,9 +52,13 @@ public enum DeviceReport {
         guard let details = device.details else {
             return ["\(title): \(name), not connected", "  Nothing more is known until it connects."]
         }
-        let state = device.isConnected
-            ? "connected"
-            : "not connected. These details are from when it was last connected."
+        let state = if device.isConnected {
+            "connected"
+        } else if details.isBluetoothConnected {
+            "connecting. Bluetooth is connected, but its readings aren't on yet."
+        } else {
+            "not connected. These details are from when it was last connected."
+        }
         var lines = ["\(title): \(name), \(state)"]
         if device.kind == .treadmill {
             lines.append("  Speed range: " + speedRangeText(details))
@@ -80,20 +85,48 @@ public enum DeviceReport {
     }
 
     /// Why a value the treadmill should describe itself with isn't there.
+    ///
+    /// Only the Fitness Machine service's own characteristic counts, and "not offered" is said
+    /// only once that service's characteristics are known, or the treadmill has no such service.
     private static func missingText(_ details: DeviceDetails, _ characteristic: String) -> String {
-        !details.services.isEmpty && !details.offers(characteristic) ? "not offered" : "not read yet"
+        if let problem = details.readProblems[characteristic] { return "could not be read: \(problem)" }
+        guard !details.services.isEmpty else {
+            return details.servicesProblem == nil ? "not read yet" : "unknown, because its services could not be listed"
+        }
+        guard let service = details.service(fitnessMachine) else { return "not offered" }
+        guard let characteristics = service.characteristics else {
+            return service.problem == nil
+                ? "not read yet"
+                : "unknown, because the Fitness Machine service's characteristics could not be listed"
+        }
+        guard let found = characteristics.first(where: { $0.uuid == characteristic }) else { return "not offered" }
+        return found.properties.contains(.read) ? "not read yet" : "offered, but can't be read"
     }
+
+    private static let fitnessMachine = "1826"
 
     private static func serviceLines(_ details: DeviceDetails) -> [String] {
         var lines: [String] = []
         var listed: Set<String> = []
         if details.services.isEmpty {
-            lines.append("  Services: none found yet")
+            if let problem = details.servicesProblem {
+                lines.append("  Services could not be listed: \(problem)")
+            } else {
+                lines.append("  Services: none found yet")
+            }
         } else {
+            if let problem = details.servicesProblem {
+                lines.append("  The last try to list services failed: \(problem)")
+            }
             lines.append("  Services, with the last few messages from each, oldest first:")
             for service in details.services {
                 lines.append("    " + labelled(service.uuid))
-                for characteristic in service.characteristics {
+                guard let characteristics = service.characteristics else {
+                    lines.append("      " + (service.problem.map { "could not list its characteristics: \($0)" }
+                        ?? "still looking for its characteristics"))
+                    continue
+                }
+                for characteristic in characteristics {
                     let properties = characteristic.properties.words
                     let suffix = properties.isEmpty ? "" : " (\(properties.joined(separator: ", ")))"
                     lines.append("      " + labelled(characteristic.uuid) + suffix)

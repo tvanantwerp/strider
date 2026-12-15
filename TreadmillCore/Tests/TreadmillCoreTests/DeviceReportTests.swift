@@ -61,7 +61,7 @@ import Testing
             .init(uuid: "2ACD", properties: .notify),
             .init(uuid: "2AD9", properties: [.write, .indicate]),
         ]),
-        .init(uuid: "FFF0", characteristics: []),
+        .init(uuid: "FFF0"),
     ])
     #expect(details.offers("2acd"))
     #expect(!details.offers("2AD4"))
@@ -72,8 +72,45 @@ import Testing
     details.setServices(["1826"])
     details.noteReceived(Data(hex: "8424"), from: "2ACD")
     details.setServices(["1826"])
-    #expect(details.services == [.init(uuid: "1826", characteristics: [])])
+    #expect(details.services == [.init(uuid: "1826")])
     #expect(details.messages["2ACD"]?.all.count == 1)
+}
+
+@Test func aServicesCharacteristicsAreUnknownUntilFound() {
+    var details = DeviceDetails()
+    details.setServices(["1826"])
+    #expect(details.service("1826")?.characteristics == nil)
+    details.setCharacteristics([], ofService: "1826")
+    #expect(details.service("1826")?.characteristics == [])
+    #expect(details.service("180D") == nil)
+}
+
+@Test func detailsFindACharacteristicOnlyInItsOwnService() {
+    var details = DeviceDetails()
+    details.setServices(["1826", "FFF0"])
+    details.setCharacteristics([.init(uuid: "2AD4", properties: .read)], ofService: "FFF0")
+    #expect(details.characteristic("2AD4", inService: "1826") == nil)
+    #expect(details.characteristic("2ad4", inService: "fff0") == .init(uuid: "2AD4", properties: .read))
+}
+
+@Test func detailsRememberWhyAReadFailedUntilItWorks() {
+    var details = DeviceDetails()
+    details.noteReadFailed("2ad4", reason: "The request timed out.")
+    #expect(details.readProblems["2AD4"] == "The request timed out.")
+    details.noteReceived(Data(hex: "6400b0040a00"), from: "2AD4")
+    #expect(details.readProblems["2AD4"] == nil)
+}
+
+@Test func detailsRememberWhyServicesCouldNotBeListedUntilTheyAre() {
+    var details = DeviceDetails()
+    details.noteServicesFailed("The device disconnected.")
+    #expect(details.servicesProblem == "The device disconnected.")
+    details.setServices(["1826"])
+    #expect(details.servicesProblem == nil)
+    details.noteCharacteristicsFailed(ofService: "1826", reason: "Not allowed.")
+    #expect(details.service("1826")?.problem == "Not allowed.")
+    details.setCharacteristics([], ofService: "1826")
+    #expect(details.service("1826")?.problem == nil)
 }
 
 @Test func characteristicPropertiesInWords() {
@@ -221,6 +258,118 @@ private func strapDetails() -> DeviceDetails {
         devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
     )
     #expect(text.contains("  Speed range: not offered\n  Features: not offered\n"))
+}
+
+@Test func reportSaysNotOfferedWhenThereIsNoFitnessMachineService() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.setServices(["FFF0"])
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains("  Speed range: not offered\n  Features: not offered\n"))
+}
+
+@Test func reportOnlyUsesTheFitnessMachineServicesOwnValues() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.setServices(["1826", "FFF0"])
+    details.setCharacteristics([.init(uuid: "2ACD", properties: .notify)], ofService: "1826")
+    details.setCharacteristics([
+        .init(uuid: "2ACC", properties: .read), .init(uuid: "2AD4", properties: .read),
+    ], ofService: "FFF0")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains("  Speed range: not offered\n  Features: not offered\n"))
+}
+
+@Test func reportDoesNotSayNotOfferedBeforeTheCharacteristicsAreFound() {
+    var details = DeviceDetails(name: "Slow Treadmill")
+    details.setServices(["1826"])
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: false, details: details)]
+    )
+    #expect(text.contains("  Speed range: not read yet\n  Features: not read yet\n"))
+    #expect(text.contains("    1826 Fitness Machine\n      still looking for its characteristics\n"))
+}
+
+@Test func reportSaysWhenTheTreadmillOffersAValueThatCannotBeRead() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.setServices(["1826"])
+    details.setCharacteristics([
+        .init(uuid: "2ACC", properties: .notify), .init(uuid: "2AD4", properties: .notify),
+    ], ofService: "1826")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains("  Speed range: offered, but can't be read\n  Features: offered, but can't be read\n"))
+}
+
+@Test func reportSaysWhenAReadFailed() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.setServices(["1826"])
+    details.setCharacteristics([
+        .init(uuid: "2ACC", properties: .read), .init(uuid: "2AD4", properties: .read),
+    ], ofService: "1826")
+    details.noteReadFailed("2AD4", reason: "The request timed out.")
+    details.noteReadFailed("2ACC", reason: "Reading is not permitted.")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains(
+        "  Speed range: could not be read: The request timed out.\n  Features: could not be read: Reading is not permitted.\n"
+    ))
+}
+
+@Test func reportShowsWhenServicesCouldNotBeListed() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.noteServicesFailed("The device disconnected.")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains("  Speed range: unknown, because its services could not be listed\n"))
+    #expect(text.contains("  Services could not be listed: The device disconnected.\n"))
+    #expect(!text.contains("none found yet"))
+}
+
+@Test func reportShowsWhenAServicesCharacteristicsCouldNotBeListed() {
+    var details = DeviceDetails(name: "Odd Treadmill")
+    details.setServices(["1826"])
+    details.noteCharacteristicsFailed(ofService: "1826", reason: "Not allowed.")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .treadmill, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains("  Speed range: unknown, because the Fitness Machine service's characteristics could not be listed\n"))
+    #expect(text.contains("    1826 Fitness Machine\n      could not list its characteristics: Not allowed.\n"))
+}
+
+@Test func reportShowsAFailedListingAfterAnEarlierOneWorked() {
+    var details = strapDetails()
+    details.noteServicesFailed("The device disconnected.")
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .heartRateMonitor, chosenName: nil, isChosen: true, isConnected: true, details: details)]
+    )
+    #expect(text.contains(
+        "  The last try to list services failed: The device disconnected.\n  Services, with the last few messages"
+    ))
+}
+
+@Test func reportForADeviceWhoseReadingsAreNotOnYet() {
+    var details = strapDetails()
+    details.isBluetoothConnected = true
+    let text = DeviceReport.text(
+        appVersion: "1.1", systemVersion: "26.2", isPretend: false,
+        devices: [.init(kind: .heartRateMonitor, chosenName: nil, isChosen: true, isConnected: false, details: details)]
+    )
+    #expect(text.contains("Heart rate monitor: HRMPro+:123456, connecting. Bluetooth is connected, but its readings aren't on yet.\n"))
+    #expect(!text.contains("last connected"))
 }
 
 @Test func reportSaysWhenTheTreadmillHasNotAnsweredYet() {
