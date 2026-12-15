@@ -73,6 +73,22 @@ private extension Data {
     #expect(details.latestReceived(from: "2ADA") == Data(hex: "05e001"))
 }
 
+@Test @MainActor func pretendCommandThatFailsItsOwnCheckIsNotSent() async throws {
+    let link = startedLink()
+    await #expect(throws: LinkError.invalidSpeed) { try await link.send(.setSpeed(hundredthsKmh: 5000)) }
+    #expect(link.details(of: .treadmill)?.messages["2AD9"] == nil)
+}
+
+@Test @MainActor func pretendDevicesSayWhetherBluetoothIsConnected() throws {
+    let link = startedLink()
+    #expect(link.details(of: .treadmill)?.isBluetoothConnected == true)
+    #expect(link.details(of: .heartRateMonitor)?.isBluetoothConnected == true)
+    link.setStrapWanted(false)
+    #expect(link.details(of: .heartRateMonitor)?.isBluetoothConnected == false)
+    link.setStrapWanted(true)
+    #expect(link.details(of: .heartRateMonitor)?.isBluetoothConnected == true)
+}
+
 @Test @MainActor func pretendStopIsSentAsAStatusMessage() throws {
     let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, stopAfterSeconds: 1)
     link.start()

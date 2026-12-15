@@ -208,7 +208,17 @@ import TreadmillCore
         try? await Task.sleep(for: commandDelay)
         let bytes = command.bytes
         details[.treadmill]?.noteSent(bytes, to: "2AD9")
-        details[.treadmill]?.noteReceived(Data([0x80, bytes[bytes.startIndex], ControlResult.success.rawValue]), from: "2AD9")
+        do throws(LinkError) {
+            try carryOut(command)
+            noteReply(to: bytes, result: .success)
+        } catch {
+            if case .rejected(let result) = error { noteReply(to: bytes, result: result) }
+            throw error
+        }
+    }
+
+    /// Does what the pretend treadmill does with `command`. Throws `.rejected` when it refuses.
+    private func carryOut(_ command: ControlCommand) throws(LinkError) {
         switch command {
         case .requestControl:
             break
@@ -346,6 +356,7 @@ import TreadmillCore
         guard connected != treadmillIsConnected else { return }
         treadmillIsConnected = connected
         if connected, details[.treadmill] == nil { details[.treadmill] = pretendTreadmillDetails() }
+        details[.treadmill]?.isBluetoothConnected = connected
         onEvent?(connected ? .treadmillConnected : .treadmillDisconnected)
     }
 
@@ -354,6 +365,7 @@ import TreadmillCore
         guard connected != strapIsConnected else { return }
         strapIsConnected = connected
         if connected, details[.heartRateMonitor] == nil { details[.heartRateMonitor] = pretendStrapDetails() }
+        details[.heartRateMonitor]?.isBluetoothConnected = connected
         onEvent?(connected ? .strapConnected : .strapDisconnected)
     }
 
@@ -413,6 +425,11 @@ import TreadmillCore
         )
         details[.treadmill]?.noteReceived(Self.treadmillData(reading), from: "2ACD")
         onEvent?(.reading(reading))
+    }
+
+    /// Keeps the pretend control point's reply to the command in `bytes`, with its result, for Copy Device Info.
+    private func noteReply(to bytes: Data, result: ControlResult) {
+        details[.treadmill]?.noteReceived(Data([0x80, bytes[bytes.startIndex], result.rawValue]), from: "2AD9")
     }
 
     /// Keeps a pretend Fitness Machine Status message for Copy Device Info.
