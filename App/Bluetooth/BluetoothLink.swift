@@ -57,6 +57,7 @@ import TreadmillCore
     private static let replyTimeout: Duration = .seconds(3)
     private static let connectRetryDelay: Duration = .seconds(2)
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "strap")
+    private static let commandLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "commands")
 
     /// A control-point write that is waiting for the treadmill's indication.
     private struct PendingReply {
@@ -444,6 +445,10 @@ import TreadmillCore
                 onEvent?(event)
             }
         case UUIDs.controlPoint:
+            // The raw bytes, because an unusual result code is read as "failed", and the code tells
+            // which reason the treadmill gave for refusing.
+            let bytes = data.map { String(format: "%02x", $0) }.joined(separator: " ")
+            Self.commandLog.notice("The treadmill answered \(bytes, privacy: .public)")
             guard let reply = try? ControlReply.parse(data),
                   let pending = pendingReply, pending.opcode == reply.requestOpcode else { return }
             finishPendingReply(id: pending.id, with: .success(reply.result))

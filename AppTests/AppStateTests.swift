@@ -361,15 +361,21 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.pause, .setSpeed(hundredthsKmh: 170)])
 }
 
-@Test @MainActor func primaryActionDuringPauseHoldResumes() async {
+@Test @MainActor func primaryActionWhileTheBeltSlowsResumesOnceItStops() async {
     let h = Harness()
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400)
     await h.state.primaryAction()
     h.beltReading(speed: 300, distance: 101, elapsed: 61)
     await h.state.primaryAction()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .waitingToResume)
+    #expect(h.state.beltNotice == "Resuming once the belt stops…")
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause, .startOrResume])
-    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    #expect(h.state.beltNotice == nil)
+    h.beltReading(speed: 160, distance: 103, elapsed: 62)
     #expect(h.state.beltState == .moving)
 }
 
@@ -394,7 +400,7 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.startOrResume, .setSpeed(hundredthsKmh: 170)])
 }
 
-@Test @MainActor func resumeDuringThePauseHoldForgetsTheOldTargets() async {
+@Test @MainActor func resumeWhileTheBeltSlowsForgetsTheOldTargets() async {
     let h = Harness(units: .metric)
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400)
@@ -403,9 +409,222 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     await h.state.pauseOrResume()
     h.beltReading(speed: 300, distance: 101, elapsed: 61)
     await h.state.pauseOrResume()
-    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
     await h.state.speedUp()
-    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 570), .pause, .startOrResume, .setSpeed(hundredthsKmh: 260)])
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 570), .pause, .startOrResume, .setSpeed(hundredthsKmh: 170)])
+}
+
+@Test @MainActor func aStartRefusedJustAfterAPauseIsTriedAgainWithoutAnError() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.pauseOrResume()
+    h.fake.nextResult = .failed
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    #expect(h.state.message == nil)
+    #expect(h.state.beltNotice == "Resuming once the treadmill is ready…")
+    h.clock.now = t0 + 1
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.state.message == nil)
+    h.fake.nextResult = .success
+    h.clock.now = t0 + 2
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume, .startOrResume, .startOrResume])
+    #expect(h.state.message == nil)
+    #expect(h.state.beltState == .waitingToResume)
+    #expect(h.state.beltNotice == nil)
+}
+
+@Test @MainActor func theStartErrorAppearsOnlyOnceTheTreadmillHasHadTimeToGetReady() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    h.fake.nextResult = .failed
+    await h.state.pauseOrResume()
+    for second in 1...4 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+        await h.state.commandsFinished()
+        #expect(h.state.message == nil)
+    }
+    for second in 5...10 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+        await h.state.commandsFinished()
+    }
+    #expect(h.state.message == startFailedText)
+    #expect(h.state.beltState == .paused)
+    let starts = h.fake.sent.filter { $0 == .startOrResume }.count
+    h.clock.now = t0 + 30
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent.filter { $0 == .startOrResume }.count == starts)
+}
+
+@Test @MainActor func pressingAgainWhileWaitingCancelsTheResume() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .waitingToResume)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+}
+
+/// Pauses a belt moving at 4.0 km/h, then presses Resume while it slows, so a resume is waiting.
+@MainActor private func waitingToResume() async -> Harness {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .waitingToResume)
+    return h
+}
+
+/// Holds the app's command queue until `release()`, as a command waiting for the treadmill's answer would.
+@MainActor private final class QueueHold {
+    private let gate = AsyncStream<Void>.makeStream()
+
+    init(_ state: AppState) {
+        let stream = gate.stream
+        state.inTurn { for await _ in stream {} }
+    }
+
+    func release() { gate.continuation.finish() }
+}
+
+/// Presses the panel's main button while the queue is held, and waits until the press has taken its turn.
+@MainActor private func pressInTurn(_ state: AppState) async throws -> Task<Void, Never> {
+    let press = Task { await state.primaryAction() }
+    try await Task.sleep(for: .milliseconds(50))
+    return press
+}
+
+@Test @MainActor func cancelResumeWinsOverAStartDecidedWhileItWaitedItsTurn() async throws {
+    let h = await waitingToResume()
+    let hold = QueueHold(h.state)
+    let cancel = try await pressInTurn(h.state)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    #expect(h.state.beltNotice == AppState.waitingForTheTreadmillText, "the start was decided before the cancel acted")
+    hold.release()
+    await cancel.value
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func aRetryDecidedWhileCancelResumeWaitedItsTurnIsDropped() async throws {
+    let h = await waitingToResume()
+    h.fake.nextResult = .failed
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.fake.nextResult = .success
+    let hold = QueueHold(h.state)
+    let cancel = try await pressInTurn(h.state)
+    h.clock.now = t0 + 1
+    h.state.tick()
+    #expect(h.state.beltState == .waitingToResume, "the retry was decided before the cancel acted")
+    hold.release()
+    await cancel.value
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func aStopFromTheTreadmillCancelsAWaitingResume() async {
+    let h = await waitingToResume()
+    h.fake.emit(.treadmillStopped)
+    #expect(h.state.beltNotice == nil)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .idle)
+}
+
+@Test @MainActor func theSafetyKeyCancelsAWaitingResumeButKeepsTheWalk() async {
+    let h = await waitingToResume()
+    h.fake.emit(.treadmillStoppedBySafetyKey)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func theMacSleepingCancelsAWaitingResume() async {
+    let h = await waitingToResume()
+    h.state.macWillSleep()
+    h.clock.now = t0 + 2
+    h.state.macDidWake()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func duringTheCountdownAfterAStartTheButtonCancelsInsteadOfStartingAgain() async {
+    let h = await waitingToResume()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    #expect(h.state.beltState == .waitingToResume)
+    #expect(h.state.beltNotice == nil)
+    await h.state.startWalk()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    await h.state.primaryAction()
+    #expect(h.fake.sent == [.pause, .startOrResume, .pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func theCountdownEndsWhenTheBeltMoves() async {
+    let h = await waitingToResume()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
+    #expect(h.state.beltState == .moving)
+}
+
+@Test @MainActor func aPauseAndResumeFromTheTreadmillsPanelCantLowerTheTarget() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.treadmillPaused)
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.speedUp()
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    h.fake.emit(.treadmillStarted)
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 170)])
 }
 
 @Test @MainActor func plusAfterAStartFromIdleStepsFromTheRestartSpeed() async {
@@ -465,9 +684,9 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     let h = Harness(container: container)
     #expect(h.state.beltState == .paused)
     h.fake.emit(.treadmillConnected)
-    let workspace = NSWorkspace.shared.notificationCenter
-    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
-    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    // Called directly: a real sleep notification would reach every app state alive in other tests too.
+    h.state.macWillSleep()
+    h.state.macDidWake()
     for second in 1...5 {
         h.clock.now = t0 + TimeInterval(second)
         h.state.tick()
@@ -584,6 +803,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     await shortcuts.command(for: .pauseResume)?()
     #expect(h.fake.sent.last == .pause)
 
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
     await shortcuts.command(for: .startWalk)?()
     #expect(h.fake.sent.last == .startOrResume)
     #expect(h.fake.sent.count == 4)
@@ -794,6 +1014,94 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     #expect(h.state.finding == nil)
     #expect(h.fake.stopFindingCount == 1)
     #expect(h.fake.sent == [])
+}
+
+/// Walks to 500 m on `pretendTreadmill`, then chooses `otherTreadmill` in the Find list.
+@MainActor private func chooseAnotherTreadmillMidWalk() -> Harness {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: otherTreadmill.id, name: otherTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == otherTreadmill.id }!)
+    return h
+}
+
+@Test @MainActor func choosingAnotherTreadmillMidWalkEndsTheWalk() {
+    let h = chooseAnotherTreadmillMidWalk()
+    #expect(h.state.beltState == .idle)
+    #expect(h.state.totals == nil)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == false)
+    #expect(walks.first?.distanceMeters == 500)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aBusierTreadmillChosenMidWalkGetsItsOwnWalk() {
+    let h = chooseAnotherTreadmillMidWalk()
+    h.fake.emit(.treadmillDisconnected)
+    h.fake.emit(.treadmillConnected)
+    // The new treadmill has been running longer, so its counters are all higher than the old walk's.
+    h.beltReading(speed: 300, distance: 2000, elapsed: 1200)
+    #expect(h.state.totals?.distanceMeters == 2000)
+    #expect(h.state.totals?.movingSeconds == 1200)
+    let walks = h.state.allWalks().sorted { $0.distanceMeters < $1.distanceMeters }
+    #expect(walks.map(\.distanceMeters) == [500, 2000])
+    #expect(walks.map(\.isActive) == [false, true])
+}
+
+@Test @MainActor func choosingAnotherTreadmillMidWalkLetsGoOfTheStrap() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    #expect(h.fake.strapWanted)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: otherTreadmill.id, name: otherTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == otherTreadmill.id }!)
+    #expect(!h.fake.strapWanted)
+}
+
+@Test @MainActor func choosingTheSameTreadmillMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: pretendTreadmill.id, name: pretendTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == pretendTreadmill.id }!)
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 500)
+    #expect(h.state.allWalks().map(\.isActive) == [true])
+}
+
+@Test @MainActor func forgettingAndChoosingTheSameTreadmillAgainMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.forget(.treadmill)
+    h.fake.emit(.treadmillDisconnected)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: pretendTreadmill.id, name: pretendTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == pretendTreadmill.id }!)
+    #expect(h.settings.treadmill == pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 700, elapsed: 400)
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 700)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == true)
+}
+
+@Test @MainActor func choosingAHeartRateMonitorMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: UUID(), name: "HRMPro+:123456", rssi: -60))
+    h.state.choose(h.state.findRows[0])
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 500)
 }
 
 @Test @MainActor func stoppingTwiceTellsTheLinkOnce() {

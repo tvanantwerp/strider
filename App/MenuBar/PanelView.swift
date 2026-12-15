@@ -25,6 +25,13 @@ struct PanelView: View {
             Divider()
                 .padding(.vertical, 10)
             buttons
+            if let notice = state.beltNotice {
+                Label(notice, systemImage: "hourglass")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
             if let notice = state.connectionNotice {
                 Label(notice, systemImage: "info.circle")
                     .font(.system(size: 11.5))
@@ -183,21 +190,25 @@ struct PanelView: View {
 }
 
 extension BeltState {
-    /// The panel's main button text: Start when idle, Pause while moving, Resume while paused.
+    /// The panel's main button text: Start when idle, Pause while moving, Resume while paused,
+    /// and Cancel Resume from a Resume press until the belt moves: while the resume waits for the
+    /// treadmill to be ready, and during the treadmill's countdown once it has accepted.
     var primaryActionTitle: String {
         switch self {
         case .idle: "Start"
         case .moving: "Pause"
         case .paused: "Resume"
+        case .waitingToResume: "Cancel Resume"
         }
     }
 
-    /// The panel's main button color: red for Pause, green for Start and Resume,
+    /// The panel's main button color: red for Pause, green for Start and Resume, grey for Cancel Resume,
     /// so the button also hints at whether the belt is moving.
     var primaryActionColor: Color {
         switch self {
         case .idle, .paused: Self.goGreen
         case .moving: .red
+        case .waitingToResume: .gray
         }
     }
 

@@ -5,7 +5,9 @@ import TreadmillCore
 ///
 /// It copies how the real WalkingPad MC11 behaves (see docs/hardware-notes.md): the belt changes
 /// speed gradually, a pause stops the readings a few seconds after the belt stops, and a resume
-/// counts down and restarts at 1.6 km/h with the counters carrying on.
+/// counts down and restarts at 1.6 km/h with the counters carrying on. It says when it was paused
+/// and when the belt started. Like the MC11, it refuses to start while the belt slows down after
+/// a pause, and for 2 seconds after the belt stops.
 ///
 /// `-simulateOffAfter <seconds>` also turns the pretend treadmill and strap off that many seconds
 /// after launch, so the walk ends 2 minutes later, as when the real treadmill is switched off.
@@ -75,6 +77,8 @@ import TreadmillCore
     private static let pauseRampPerSecond = 80
     private static let resumeSpeed = 160
     private static let readingsAfterStop = 3
+    /// How long after the belt stops a start is still refused.
+    private static let notReadyAfterStopSeconds = 2
     private static let countdownSeconds = 3
 
     /// True when the app was launched with `-simulate YES`.
@@ -231,9 +235,14 @@ import TreadmillCore
             guard phase == .moving else { return }
             noteStatus([0x02, 0x02])
             phase = .slowingDown
+            onEvent?(.treadmillPaused)
         case .startOrResume:
             switch phase {
-            case .slowingDown, .stopped, .paused:
+            case .slowingDown:
+                throw .rejected(.failed)
+            case .stopped(let readingsLeft) where Self.readingsAfterStop - readingsLeft < Self.notReadyAfterStopSeconds:
+                throw .rejected(.failed)
+            case .stopped, .paused:
                 phase = .countingDown(secondsLeft: Self.countdownSeconds)
             case .stopping, .stoppedByUser:
                 clearCounters()
@@ -335,6 +344,7 @@ import TreadmillCore
                 phase = .moving
                 speed = Self.resumeSpeed
                 targetSpeed = Self.resumeSpeed
+                if treadmillIsConnected { onEvent?(.treadmillStarted) }
                 elapsedSeconds += 1
                 walkOneSecond()
                 sendReading()

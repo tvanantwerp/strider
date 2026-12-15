@@ -14,6 +14,12 @@ enum LinkEvent: Equatable, Sendable {
     case targetSpeed(Int)
     /// The treadmill said it was stopped by the user, or reset. Never sent for a pause.
     case treadmillStopped
+    /// The treadmill said its safety key stopped the belt.
+    case treadmillStoppedBySafetyKey
+    /// The treadmill said it was paused, from the Mac or its own panel.
+    case treadmillPaused
+    /// The treadmill said the belt started, from the Mac or its own panel.
+    case treadmillStarted
     /// A heart rate from the strap. Not sent while the strap says it isn't touching skin.
     case heartRate(Int)
     /// Whether the strap is touching skin. Only sent by straps that report it.
@@ -30,12 +36,15 @@ enum LinkEvent: Equatable, Sendable {
 }
 
 extension LinkEvent {
-    /// The event for a Machine Status message, or nil for one the app doesn't use, such as a pause.
+    /// The event for a Machine Status message, or nil for one the app doesn't use.
     init?(_ status: MachineStatus) {
         switch status {
         case .targetSpeedChanged(let speed): self = .targetSpeed(speed)
         case .stoppedByUser, .reset: self = .treadmillStopped
-        case .pausedByUser, .other: return nil
+        case .stoppedBySafetyKey: self = .treadmillStoppedBySafetyKey
+        case .pausedByUser: self = .treadmillPaused
+        case .started: self = .treadmillStarted
+        case .other: return nil
         }
     }
 }

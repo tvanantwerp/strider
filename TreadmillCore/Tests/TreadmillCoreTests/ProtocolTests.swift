@@ -57,8 +57,14 @@ import Testing
     #expect(try MachineStatus.parse(Data(hex: "0202")) == .pausedByUser)
     #expect(try MachineStatus.parse(Data(hex: "01")) == .reset)
 }
+@Test func decodesSafetyKeyMachineStatus() throws {
+    #expect(try MachineStatus.parse(Data(hex: "03")) == .stoppedBySafetyKey)
+}
+@Test func decodesStartedMachineStatus() throws {
+    #expect(try MachineStatus.parse(Data(hex: "04")) == .started)
+}
 @Test func decodesOtherMachineStatus() throws {
-    #expect(try MachineStatus.parse(Data(hex: "04")) == .other(opcode: 4))
+    #expect(try MachineStatus.parse(Data(hex: "06")) == .other(opcode: 6))
     #expect(try MachineStatus.parse(Data(hex: "0203")) == .other(opcode: 2))
 }
 @Test func stopOrPauseWithoutItsReasonThrows() {
