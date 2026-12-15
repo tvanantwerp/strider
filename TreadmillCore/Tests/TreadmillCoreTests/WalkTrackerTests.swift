@@ -911,3 +911,60 @@ private func walk30Seconds(_ tracker: inout WalkTracker, from start: Date, dist:
     // It still ends when the treadmill says it stopped.
     #expect(endedCount(restored.treadmillStopped(at: t0 + 31) + restored.ingest(reading(speed: 0, dist: 130, el: 130), at: t0 + 32)) == 1)
 }
+
+// MARK: Choosing a different treadmill
+
+/// A tracker partway through a walk on treadmill A, at 1,000 m and 10 minutes.
+private func trackerWalkingOnA() -> WalkTracker {
+    var tracker = WalkTracker()
+    tracker.treadmillConnected(id: treadmillA, at: t0 - 1)
+    _ = tracker.ingest(reading(speed: 400, dist: 1000, el: 600, steps: 900, kcal: 50), at: t0)
+    return tracker
+}
+
+@Test func choosingAnotherTreadmillEndsTheWalkWithItsOwnTotals() {
+    var tracker = trackerWalkingOnA()
+    let events = tracker.treadmillChanged(at: t0 + 1)
+    #expect(events.count == 1)
+    if case .ended(let totals)? = events.first {
+        #expect(totals.startedAt == t0 - 600)
+        #expect(totals.distanceMeters == 1000)
+        #expect(totals.movingSeconds == 600)
+        #expect(totals.kilocalories == 50)
+        #expect(totals.steps.treadmill == 900)
+    } else {
+        Issue.record("the walk should have ended")
+    }
+    #expect(tracker.isActive == false)
+}
+
+@Test func aBusierTreadmillChosenMidWalkStartsItsOwnWalk() {
+    var tracker = trackerWalkingOnA()
+    _ = tracker.treadmillChanged(at: t0 + 1)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    tracker.treadmillConnected(id: treadmillB, at: t0 + 5)
+    // Treadmill B has been running longer than A, so all its counters are higher.
+    let events = tracker.ingest(reading(speed: 300, dist: 3000, el: 1800, steps: 4000, kcal: 150), at: t0 + 6)
+    #expect(events.first == .started(at: t0 + 6 - 1800))
+    #expect(tracker.totals?.distanceMeters == 3000)
+    #expect(tracker.totals?.movingSeconds == 1800)
+    #expect(tracker.totals?.steps.treadmill == 4000)
+}
+
+@Test func choosingAnotherTreadmillWhileTheBeltIsStoppingLetsTheNewOneStartAWalk() {
+    var tracker = trackerWalkingOnA()
+    _ = tracker.treadmillStopped(at: t0 + 1)
+    #expect(endedCount(tracker.treadmillChanged(at: t0 + 2)) == 1)
+    tracker.treadmillDisconnected(at: t0 + 2)
+    tracker.treadmillConnected(id: treadmillB, at: t0 + 3)
+    let events = tracker.ingest(reading(speed: 300, dist: 50, el: 30, steps: 60), at: t0 + 4)
+    #expect(events.first == .started(at: t0 + 4 - 30))
+    #expect(tracker.state.stopRequestedAt == nil)
+}
+
+@Test func choosingAnotherTreadmillWithNoWalkEndsNothing() {
+    var tracker = WalkTracker()
+    #expect(tracker.treadmillChanged(at: t0) == [])
+    var ended = trackerAfterTimeout(on: treadmillA)
+    #expect(ended.treadmillChanged(at: t0 + 200) == [])
+}
