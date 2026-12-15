@@ -438,7 +438,7 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause, .startOrResume, .startOrResume, .startOrResume])
     #expect(h.state.message == nil)
-    #expect(h.state.beltState == .paused)
+    #expect(h.state.beltState == .waitingToResume)
     #expect(h.state.beltNotice == nil)
 }
 
@@ -570,6 +570,28 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause])
     #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func duringTheCountdownAfterAStartTheButtonCancelsInsteadOfStartingAgain() async {
+    let h = await waitingToResume()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    #expect(h.state.beltState == .waitingToResume)
+    #expect(h.state.beltNotice == nil)
+    await h.state.startWalk()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    await h.state.primaryAction()
+    #expect(h.fake.sent == [.pause, .startOrResume, .pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func theCountdownEndsWhenTheBeltMoves() async {
+    let h = await waitingToResume()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
+    #expect(h.state.beltState == .moving)
 }
 
 @Test @MainActor func aPauseAndResumeFromTheTreadmillsPanelCantLowerTheTarget() async {

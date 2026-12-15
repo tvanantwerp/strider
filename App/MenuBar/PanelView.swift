@@ -191,7 +191,8 @@ struct PanelView: View {
 
 extension BeltState {
     /// The panel's main button text: Start when idle, Pause while moving, Resume while paused,
-    /// and Cancel Resume while a resume waits for the treadmill to be ready.
+    /// and Cancel Resume from a Resume press until the belt moves: while the resume waits for the
+    /// treadmill to be ready, and during the treadmill's countdown once it has accepted.
     var primaryActionTitle: String {
         switch self {
         case .idle: "Start"

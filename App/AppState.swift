@@ -15,13 +15,14 @@ enum BeltState: Equatable, Sendable {
     /// or the app hasn't heard from it since it connected.
     case paused
     /// The owner pressed Resume while the belt was still slowing down after a pause, or just after it
-    /// stopped, and the treadmill isn't ready to start yet.
+    /// stopped, and the treadmill isn't ready to start yet. Or, during a walk, the treadmill has accepted
+    /// a start and is counting down before the belt moves.
     case waitingToResume
 }
 
 extension BeltState {
     /// What the panel's main button and the pause or resume shortcut ask for: a pause while the belt
-    /// moves, which also cancels a resume that is waiting, and otherwise a start or resume.
+    /// moves, which also cancels a resume that is waiting or counting down, and otherwise a start or resume.
     var primaryPress: BeltController.Press {
         switch self {
         case .moving, .waitingToResume: .pause
@@ -78,6 +79,7 @@ extension BeltState {
     var beltState: BeltState {
         if belt.waitingToResume != nil { return .waitingToResume }
         guard tracker.isActive else { return .idle }
+        if belt.isStarting { return .waitingToResume }
         return belt.isBeltMoving ? .moving : .paused
     }
 
@@ -235,9 +237,9 @@ extension BeltState {
         await press(beltState == .idle ? nil : beltState.primaryPress)
     }
 
-    /// Starts the belt. Does nothing if it was moving when pressed.
+    /// Starts the belt. Does nothing if it was moving when pressed, or if a resume is already on its way.
     func startWalk() async {
-        await press(beltState == .moving ? nil : .resume)
+        await press(beltState == .moving || beltState == .waitingToResume ? nil : .resume)
     }
 
     /// Hands a press to the belt controller once the commands before it are done. Does nothing for nil.
