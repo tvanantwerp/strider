@@ -18,12 +18,22 @@ struct SettingsView: View {
     @State private var forgettingKind = DeviceKind.treadmill
     @State private var isConfirmingForget = false
     @State private var exportMessage: String?
+    @State private var copiedDeviceInfo = false
 
     var body: some View {
         Form {
             Section {
                 ForEach(DeviceKind.allCases) { kind in
                     deviceRow(kind)
+                }
+                LabeledContent {
+                    Button(DeviceText.copyInfoButton) {
+                        Clipboard.copy(state.deviceInfoText())
+                        copiedDeviceInfo = true
+                    }
+                } label: {
+                    Text(DeviceText.copyInfoTitle)
+                    Text(DeviceText.copyInfoDetail(copied: copiedDeviceInfo))
                 }
             } header: {
                 Text(DeviceText.devicesHeading)

@@ -205,6 +205,25 @@ enum BeltState: Equatable, Sendable {
         recorder.allWalks()
     }
 
+    /// The text Copy Device Info puts on the clipboard: the app and macOS versions, and what is known
+    /// about the chosen devices. Never includes walks, settings or the Mac's Bluetooth IDs for the devices.
+    func deviceInfoText(
+        appVersion: String = Updates.versionText(Bundle.main.infoDictionary),
+        systemVersion: String = ProcessInfo.processInfo.operatingSystemVersionString
+    ) -> String {
+        let devices = DeviceKind.allCases.map { kind in
+            DeviceReport.Device(
+                kind: kind,
+                chosenName: settings[device: kind]?.name,
+                isChosen: settings[device: kind] != nil,
+                isConnected: kind == .treadmill ? treadmillConnected : strapConnected,
+                details: link.details(of: kind)
+            )
+        }
+        return DeviceReport.text(
+            appVersion: appVersion, systemVersion: systemVersion, isPretend: link is SimulatedLink, devices: devices)
+    }
+
     // MARK: Owner commands
 
     /// Raises the speed one step (0.1 mph or 0.1 km/h). Does nothing unless the belt is moving.

@@ -60,6 +60,13 @@ import TreadmillCore
         forgotten.append(kind)
     }
 
+    /// What `details(of:)` returns for each kind. Tests set it.
+    var details: [DeviceKind: DeviceDetails] = [:]
+
+    func details(of kind: DeviceKind) -> DeviceDetails? {
+        details[kind]
+    }
+
     /// Delivers `event` as if it came from the devices.
     func emit(_ event: LinkEvent) {
         onEvent?(event)

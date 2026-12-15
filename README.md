@@ -97,6 +97,17 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 Walks are saved in `~/Library/Application Support/Strider/`. To keep a copy somewhere else, use **Export CSV…** in Settings. It saves two files: `walks.csv`, with one row for each walk, and `samples.csv`, with a reading for every second of every walk.
 
+## Reporting a problem
+
+If something doesn't work, please [open an issue](https://github.com/tvanantwerp/strider/issues/new). Strider has only been tried with a WalkingPad MC11 and a Garmin HRM-Pro+, so reports about other treadmills and heart rate monitors are especially welcome. To include the details that help most:
+
+1. Make sure the device is connected. A heart rate monitor only connects during a walk.
+2. Try the thing that doesn't work, so its messages are included.
+3. Open Settings and click **Copy Device Info** in the Devices section.
+4. Paste it into the issue between two lines of three backticks (`` ``` ``), so it keeps its layout.
+
+It copies the versions of Strider and macOS, your devices' Bluetooth names, what they say they support, and the last few messages Strider swapped with each of them, as hex. Those messages include a few seconds of the treadmill's readings and your heart rate. It doesn't include your walk history or your settings, such as your age.
+
 ## Trying it without a treadmill
 
 The app can run with a pretend treadmill and strap. That's useful for trying it out or for working on the screens. Build a Debug copy and start it with `-simulate YES`:
@@ -108,7 +119,7 @@ build/DerivedData/Build/Products/Debug/Strider.app/Contents/MacOS/Strider -simul
 
 Pretend walks are only kept in memory, so they never mix with your real history. A simulated run also leaves the launch at login setting alone.
 
-A simulated run starts with a pretend treadmill and heart rate monitor already chosen. **Find…** in Settings lists pretend devices to choose from. Choices and other settings changes made in a simulated run aren't saved.
+A simulated run starts with a pretend treadmill and heart rate monitor already chosen. **Find…** in Settings lists pretend devices to choose from. Choices and other settings changes made in a simulated run aren't saved. **Copy Device Info** describes the pretend devices, and says so at the top.
 
 More options change what the pretend devices do after a number of seconds, to try out what happens when a walk ends or the strap drops out:
 
