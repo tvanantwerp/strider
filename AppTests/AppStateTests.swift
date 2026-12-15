@@ -501,32 +501,50 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     return h
 }
 
-@Test @MainActor func cancelResumeWinsOverAStartDecidedWhileItWaitedItsTurn() async {
+/// Holds the app's command queue until `release()`, as a command waiting for the treadmill's answer would.
+@MainActor private final class QueueHold {
+    private let gate = AsyncStream<Void>.makeStream()
+
+    init(_ state: AppState) {
+        let stream = gate.stream
+        state.inTurn { for await _ in stream {} }
+    }
+
+    func release() { gate.continuation.finish() }
+}
+
+/// Presses the panel's main button while the queue is held, and waits until the press has taken its turn.
+@MainActor private func pressInTurn(_ state: AppState) async throws -> Task<Void, Never> {
+    let press = Task { await state.primaryAction() }
+    try await Task.sleep(for: .milliseconds(50))
+    return press
+}
+
+@Test @MainActor func cancelResumeWinsOverAStartDecidedWhileItWaitedItsTurn() async throws {
     let h = await waitingToResume()
-    let state = h.state
-    let cancel = Task { await state.primaryAction() }
-    // Lets the press take its turn, but not act yet, so the reading below is decided first.
-    await Task.yield()
+    let hold = QueueHold(h.state)
+    let cancel = try await pressInTurn(h.state)
     h.beltReading(speed: 0, distance: 102, elapsed: 61)
     #expect(h.state.beltNotice == AppState.waitingForTheTreadmillText, "the start was decided before the cancel acted")
+    hold.release()
     await cancel.value
     await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause])
     #expect(h.state.beltState == .paused)
 }
 
-@Test @MainActor func aRetryDecidedWhileCancelResumeWaitedItsTurnIsDropped() async {
+@Test @MainActor func aRetryDecidedWhileCancelResumeWaitedItsTurnIsDropped() async throws {
     let h = await waitingToResume()
     h.fake.nextResult = .failed
     h.beltReading(speed: 0, distance: 102, elapsed: 61)
     await h.state.commandsFinished()
     h.fake.nextResult = .success
-    let state = h.state
-    let cancel = Task { await state.primaryAction() }
-    await Task.yield()
+    let hold = QueueHold(h.state)
+    let cancel = try await pressInTurn(h.state)
     h.clock.now = t0 + 1
     h.state.tick()
     #expect(h.state.beltState == .waitingToResume, "the retry was decided before the cancel acted")
+    hold.release()
     await cancel.value
     await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause, .startOrResume])

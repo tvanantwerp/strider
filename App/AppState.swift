@@ -251,8 +251,9 @@ extension BeltState {
     /// Runs commands one at a time, in the order asked for, so each one sees what the previous one did.
     ///
     /// The turn is taken straight away, not when the returned task starts, so nothing can jump the queue.
+    /// Tests use it to hold the queue, as a command waiting for the treadmill's answer would.
     @discardableResult
-    private func inTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    func inTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let previous = commandInProgress
         let current = Task {
             await previous?.value
