@@ -19,6 +19,11 @@ struct SettingsView: View {
     @State private var isConfirmingForget = false
     @State private var exportMessage: String?
     @State private var copiedDeviceInfo = false
+    /// Counts Copy Device Info clicks, so each one shows "Copied." for a few seconds afresh.
+    @State private var deviceInfoCopies = 0
+
+    /// How long the line under Copy Device Info says it was copied.
+    private static let copiedShownFor: Duration = .seconds(4)
 
     var body: some View {
         Form {
@@ -29,11 +34,19 @@ struct SettingsView: View {
                 LabeledContent {
                     Button(DeviceText.copyInfoButton) {
                         Clipboard.copy(state.deviceInfoText())
-                        copiedDeviceInfo = true
+                        deviceInfoCopies += 1
                     }
                 } label: {
                     Text(DeviceText.copyInfoTitle)
                     Text(DeviceText.copyInfoDetail(copied: copiedDeviceInfo))
+                }
+                .task(id: deviceInfoCopies) {
+                    guard deviceInfoCopies > 0 else { return }
+                    copiedDeviceInfo = true
+                    do {
+                        try await Task.sleep(for: Self.copiedShownFor)
+                        copiedDeviceInfo = false
+                    } catch {}
                 }
             } header: {
                 Text(DeviceText.devicesHeading)

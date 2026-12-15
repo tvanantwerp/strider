@@ -185,6 +185,11 @@ private extension Data {
 
 @Test @MainActor func copyDeviceInfoWordsAreClear() {
     #expect(DeviceText.copyInfoButton == "Copy Device Info")
-    #expect(DeviceText.copyInfoDetail(copied: false).contains("bug report"))
+    let detail = DeviceText.copyInfoDetail(copied: false)
+    // It says plainly that device names, readings and heart rate are included.
+    #expect(detail.contains("device names"))
+    #expect(detail.contains("readings"))
+    #expect(detail.contains("heart rate"))
+    #expect(detail.contains("Not your walk history or settings."))
     #expect(DeviceText.copyInfoDetail(copied: true).hasPrefix("Copied."))
 }

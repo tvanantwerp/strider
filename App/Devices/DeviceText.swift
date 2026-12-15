@@ -83,7 +83,8 @@ enum DeviceText {
     static func copyInfoDetail(copied: Bool) -> String {
         copied
             ? "Copied. Paste it into your bug report."
-            : "Copies what your devices support and their last few messages, for a bug report. Nothing about your walks."
+            : "Copies device names, what your devices support and their last few messages, including a few seconds of "
+                + "readings and heart rate. Not your walk history or settings."
     }
 
     /// The mark beside the device already chosen, in the Find list.

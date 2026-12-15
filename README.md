@@ -106,7 +106,7 @@ If something doesn't work, please [open an issue](https://github.com/tvanantwerp
 3. Open Settings and click **Copy Device Info** in the Devices section.
 4. Paste it into the issue between two lines of three backticks (`` ``` ``), so it keeps its layout.
 
-It copies the versions of Strider and macOS, your devices' Bluetooth names, what they say they support, and the last few messages Strider swapped with each of them, as hex. Those messages include a few seconds of the treadmill's readings and your heart rate. It doesn't include your walk history or your settings, such as your age.
+It copies the versions of Strider and macOS, your devices' names as they give them over Bluetooth (some include part of a serial number, such as `HRMPro+:123456`), what they say they support, and the last few messages Strider swapped with each of them, as hex. Those messages include a few seconds of readings from your current walk, such as speed and distance, and your heart rate, which some straps send with the time between beats. It doesn't include your walk history or your settings, such as your age. You can read it all before you paste it.
 
 ## Trying it without a treadmill
 

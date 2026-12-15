@@ -206,7 +206,7 @@ enum BeltState: Equatable, Sendable {
     }
 
     /// The text Copy Device Info puts on the clipboard: the app and macOS versions, and what is known
-    /// about the chosen devices. Never includes walks, settings or the Mac's Bluetooth IDs for the devices.
+    /// about the chosen devices. Never includes walk history, settings or the Mac's Bluetooth IDs for the devices.
     func deviceInfoText(
         appVersion: String = Updates.versionText(Bundle.main.infoDictionary),
         systemVersion: String = ProcessInfo.processInfo.operatingSystemVersionString
