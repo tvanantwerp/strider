@@ -38,7 +38,7 @@ Nothing syncs anywhere. There is no Apple Health, Garmin Connect or Strava link.
 
 Strider has no Dock icon. Look for it in the menu bar.
 
-To update, quit Strider, then repeat steps 1 to 4. macOS may ask about Bluetooth again.
+**Updating.** Strider checks for a new version once a day. When there is one, a red dot appears on the walking figure in the menu bar, and the panel offers to install it. To check now, right-click the menu bar item and choose **Check for Updates…**, or use **Updates** in Settings, where you can also turn off the daily check. Version 1.0 can't update itself, so to get off 1.0, quit Strider and repeat steps 1 to 4 one last time. macOS may ask about Bluetooth once more then.
 
 ## Build it yourself
 
@@ -71,7 +71,7 @@ You need **Xcode 26** or later, and **XcodeGen**, which builds the Xcode project
 
 5. Open **Strider** from Applications. An app you built yourself opens without the **Open Anyway** step.
 
-To update later, pull the latest code and repeat steps 2 to 4. Quit the app before copying the new one over.
+A copy you build yourself doesn't update itself. To update it, pull the latest code and repeat steps 2 to 4. Quit the app before copying the new one over.
 
 ## Using it
 
@@ -91,7 +91,7 @@ After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's d
 
 - **Now:** your live numbers and a chart of speed and heart rate for the walk in progress
 - **History:** your past walks
-- **Settings:** units, heart rate zones, keyboard shortcuts, launch at login, your treadmill and heart rate monitor, and CSV export
+- **Settings:** units, heart rate zones, keyboard shortcuts, launch at login, your treadmill and heart rate monitor, CSV export, and updates
 
 ## Where your walks are kept
 
@@ -122,6 +122,8 @@ The pretend treadmill and strap both count steps, like the WalkingPad MC11 and t
 - `-simulateStrapSteps NO` makes the pretend strap send heart rate only, like most straps
 
 Use both to try a walk with no steps at all.
+
+`-simulateUpdate 1.2` shows the reminder for a new version 1.2: a red dot on the menu bar figure, a line in the panel and an Install item in the right-click menu. A simulated run never updates, so clicking them does nothing.
 
 ## Running the tests
 

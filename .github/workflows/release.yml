@@ -1,4 +1,7 @@
-# Pushing a version tag, like v1.2, runs the tests, builds Strider.dmg, and publishes a GitHub release with it.
+# Pushing a version tag, like v1.2, runs the tests, builds Strider.dmg, and publishes a GitHub release with it
+# and appcast.xml, the list of versions that copies of Strider check for updates.
+#
+# It needs the secrets that scripts/set-up-release-keys.sh stores.
 name: Release
 
 on:
@@ -17,6 +20,19 @@ jobs:
           # The build number counts every commit, so it needs the whole history.
           fetch-depth: 0
 
+      - name: Check the release secrets are set
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          for name in SPARKLE_PRIVATE_KEY SIGNING_CERTIFICATE SIGNING_CERTIFICATE_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::The $name secret isn't set. Run scripts/set-up-release-keys.sh."
+              exit 1
+            fi
+          done
+
       - name: Install XcodeGen
         run: brew install xcodegen
 
@@ -24,16 +40,60 @@ jobs:
         run: |
           swift test --package-path TreadmillCore
           xcodegen generate
-          xcodebuild test -scheme Strider -derivedDataPath build/DerivedData
+          xcodebuild test -project Strider.xcodeproj -scheme Strider -derivedDataPath build/DerivedData
+
+      - name: Put the release certificate in a keychain of its own
+        env:
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -base64 24)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          echo "$SIGNING_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          # Lets codesign use the key without a password prompt that nobody is there to answer.
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          # On GitHub's machines, codesign couldn't find the certificate while its keychain was off the list
+          # macOS searches, even when told which keychain to use.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$keychain"
+          echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
 
       - name: Build the DMG
+        env:
+          SIGNING_IDENTITY: Strider Release Signing
         run: scripts/make-dmg.sh "${GITHUB_REF_NAME#v}"
+
+      - name: Make the update list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          mkdir -p build/updates
+          cp build/Strider.dmg build/updates/
+          # The update window shows the same list of changes as the release page, without the install steps.
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body \
+            > build/updates/Strider.md
+          echo "$SPARKLE_PRIVATE_KEY" | build/Release/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+            --embed-release-notes \
+            --link "https://github.com/$GITHUB_REPOSITORY/releases/latest" \
+            build/updates
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/Strider.dmg \
+          gh release create "$GITHUB_REF_NAME" build/Strider.dmg build/updates/appcast.xml \
             --title "Strider ${GITHUB_REF_NAME#v}" \
             --notes-file .github/release-notes.md \
             --generate-notes
+
+      - name: Delete the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
