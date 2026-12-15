@@ -240,6 +240,55 @@ private func seen(_ events: [LinkEvent]) -> [LinkEvent] {
     #expect(events.last == .strapDisconnected)
 }
 
+@Test @MainActor func simulatedStopSlowsTheBeltAndStaysConnectedSendingReadings() {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, stopAfterSeconds: 3)
+    var events: [LinkEvent] = []
+    link.onEvent = { events.append($0) }
+    link.start()
+    for _ in 0..<3 { link.advance() }
+    #expect(!events.contains(.treadmillStopped))
+    link.advance()
+    #expect(events.contains(.treadmillStopped))
+    for _ in 0..<60 { link.advance() }
+    let readings = events.compactMap { if case .reading(let r) = $0 { r } else { nil } }
+    let last = readings.last
+    #expect(last?.speedHundredthsKmh == 0)
+    #expect(last?.elapsedSeconds == 3)
+    #expect(readings.suffix(50).allSatisfy { $0 == last })
+    #expect(!events.contains(.treadmillDisconnected))
+}
+
+@Test @MainActor func simulatedStartAfterAStopBeginsAFreshSession() async throws {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, stopAfterSeconds: 30)
+    var readings: [TreadmillReading] = []
+    link.onEvent = { if case .reading(let r) = $0 { readings.append(r) } }
+    link.start()
+    for _ in 0..<45 { link.advance() }
+    #expect(readings.last?.speedHundredthsKmh == 0)
+    try await link.send(.startOrResume)
+    for _ in 0..<3 { link.advance() }
+    #expect(readings.last?.speedHundredthsKmh == 160)
+    #expect(readings.last?.elapsedSeconds == 1)
+    #expect(readings.last?.distanceMeters == 0)
+}
+
+@Test @MainActor func simulatedStopAndNoTreadmillStepsWorkTogether() async throws {
+    let link = SimulatedLink(tickInterval: nil, commandDelay: .zero, stopAfterSeconds: 30, treadmillSendsSteps: false)
+    var readings: [TreadmillReading] = []
+    var stops = 0
+    link.onEvent = {
+        if case .reading(let r) = $0 { readings.append(r) }
+        if case .treadmillStopped = $0 { stops += 1 }
+    }
+    link.start()
+    for _ in 0..<45 { link.advance() }
+    try await link.send(.startOrResume)
+    for _ in 0..<3 { link.advance() }
+    #expect(stops == 1)
+    #expect(readings.last?.speedHundredthsKmh == 160)
+    #expect(!readings.isEmpty && readings.allSatisfy { $0.steps == nil })
+}
+
 @Test @MainActor func simulatedFindingSwitchesToTheOtherKind() {
     let h = Harness()
     h.link.startFinding(.treadmill)

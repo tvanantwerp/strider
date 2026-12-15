@@ -88,10 +88,14 @@ struct Counters: Codable, Equatable, Sendable {
         )
     }
 
-    /// True when every counter is at or above the one in `other`.
-    func isAtOrAbove(_ other: Counters) -> Bool {
-        distanceMeters >= other.distanceMeters && elapsedSeconds >= other.elapsedSeconds
-            && kilocalories >= other.kilocalories && steps >= other.steps
+    /// Each counter's lower value out of this and `other`.
+    func lowest(with other: Counters) -> Counters {
+        Counters(
+            distanceMeters: min(distanceMeters, other.distanceMeters),
+            elapsedSeconds: min(elapsedSeconds, other.elapsedSeconds),
+            kilocalories: min(kilocalories, other.kilocalories),
+            steps: min(steps, other.steps)
+        )
     }
 
     /// True when distance or elapsed time is lower than in `other`, meaning the treadmill reset its counters.
@@ -103,10 +107,10 @@ struct Counters: Codable, Equatable, Sendable {
 /// Everything about the walk in progress.
 struct ActiveWalk: Codable, Equatable, Sendable {
     var startedAt: Date
-    /// Totals from stretches that ended with a counter reset.
+    /// Added to `current` to give the walk's totals.
     ///
-    /// Starts negative when the walk began in a treadmill session that an earlier,
-    /// timed-out walk already counted, so that the earlier part isn't counted twice.
+    /// Negative when the walk began in a treadmill session that an earlier walk
+    /// already counted, so that the earlier part isn't counted twice. Otherwise zero.
     var completed = Counters()
     /// The treadmill's counters at the latest reading of the current stretch.
     var current: Counters
@@ -127,6 +131,17 @@ struct ActiveWalk: Codable, Equatable, Sendable {
     var maxHeartRate: Int?
 }
 
+/// Where a walk left off, so that a walk that starts soon after in the same treadmill session counts only what's new.
+public struct SessionCarryOver: Codable, Equatable, Sendable {
+    /// The treadmill's counters at the walk's last reading.
+    var counters: Counters
+    /// When the app last heard this treadmill session: the walk's last reading, or a later reading
+    /// between walks that showed the same session. Brought up to date at most every 5 minutes.
+    var lastHeardAt: Date
+    /// The treadmill the counters came from, if the app said which.
+    var treadmillID: UUID?
+}
+
 /// A value from the strap and when it arrived.
 struct TimedValue: Codable, Equatable, Sendable {
     var value: Int
@@ -140,16 +155,28 @@ public struct WalkTrackerState: Codable, Equatable, Sendable {
     var lastSpeedHundredthsKmh: Int?
     var lastHeartRate: TimedValue?
     var lastCadence: TimedValue?
-    /// True from `treadmillDisconnected` until the next treadmill reading.
+    /// True from `treadmillDisconnected` until the treadmill connects again or sends a reading.
+    /// Only while this is true does the disconnect timeout count.
     var treadmillIsDisconnected = false
     /// Awake seconds counted toward the timeout before the current awake period began.
     var disconnectedAwakeSeconds: TimeInterval = 0
     /// When the current awake, disconnected period began. Nil while asleep or connected.
     var disconnectedAwakeSince: Date?
     var macIsAsleep = false
-    /// The treadmill's counters when the last walk ended by timeout, until the next walk starts
-    /// or a reading shows lower counters.
-    var timedOutCounters: Counters?
+    /// Where the last walk left off, when it ended without the counters going lower: after 2 minutes
+    /// disconnected, or after a stop. Kept until the next walk starts, or a reading shows it doesn't apply.
+    var carryOver: SessionCarryOver?
+    /// The treadmill that connected most recently, if the app said which.
+    var treadmillID: UUID?
+    /// When the treadmill said it was stopped or reset while the belt was moving. Cleared once
+    /// the belt is seen still, 15 seconds pass, or a new walk starts. No new walk can start until then.
+    var stopRequestedAt: Date?
+    /// True after one reading with lower counters while the treadmill stayed connected. A second
+    /// in a row ends the walk; a normal reading means the first was a bad packet.
+    var pendingCounterDrop: Bool?
+    /// True from when the treadmill reconnects until its first reading, so that reading is still
+    /// treated as the first since the disconnect.
+    var noReadingSinceDisconnect: Bool?
 
     public init() {}
 }

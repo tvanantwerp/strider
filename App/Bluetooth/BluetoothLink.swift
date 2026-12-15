@@ -45,6 +45,11 @@ import TreadmillCore
     private var scanReportsEverySighting = false
     private var treadmill: CBPeripheral?
     private var strap: CBPeripheral?
+    /// True once the treadmill is connected and its readings are switched on, until it drops.
+    ///
+    /// `.treadmillConnected` is sent only then, not when Bluetooth first connects. Until the
+    /// readings are on, the app counts the treadmill as disconnected, so a connection whose
+    /// readings never start still ends the walk after 2 minutes.
     private var treadmillIsConnected = false
     private var strapIsConnected = false
     /// Whether the app wants the strap connected. While false, the strap is neither connected nor looked for.
@@ -341,8 +346,8 @@ import TreadmillCore
         case UUIDs.treadmillData:
             if let reading = try? TreadmillDataParser.parse(data) { onEvent?(.reading(reading)) }
         case UUIDs.machineStatus:
-            if case .targetSpeedChanged(let speed)? = try? MachineStatus.parse(data) {
-                onEvent?(.targetSpeed(speed))
+            if let status = try? MachineStatus.parse(data), let event = LinkEvent(status) {
+                onEvent?(event)
             }
         case UUIDs.controlPoint:
             guard let reply = try? ControlReply.parse(data),
@@ -422,8 +427,6 @@ extension BluetoothLink: @MainActor CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         if peripheral.identifier == treadmill?.identifier {
-            treadmillIsConnected = true
-            onEvent?(.treadmillConnected)
             sendName(of: peripheral, as: .treadmill)
             peripheral.discoverServices([UUIDs.fitnessMachine])
         } else if peripheral.identifier == strap?.identifier {
@@ -475,12 +478,21 @@ extension BluetoothLink: @MainActor CBPeripheralDelegate {
         }
     }
 
-    /// Allows commands only while the control point's indications are on. Without them no reply
-    /// arrives, so a command could act on the belt and still look failed, inviting a second press.
+    /// Reports the treadmill connected once its readings are switched on, and allows commands only
+    /// while the control point's indications are on. Without them no reply arrives, so a command
+    /// could act on the belt and still look failed, inviting a second press.
     func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: (any Error)?
     ) {
-        guard characteristic.uuid == UUIDs.controlPoint, peripheral.identifier == treadmill?.identifier else { return }
+        guard peripheral.identifier == treadmill?.identifier else { return }
+        if characteristic.uuid == UUIDs.treadmillData {
+            if error == nil, characteristic.isNotifying, !treadmillIsConnected {
+                treadmillIsConnected = true
+                onEvent?(.treadmillConnected)
+            }
+            return
+        }
+        guard characteristic.uuid == UUIDs.controlPoint else { return }
         if error == nil, characteristic.isNotifying {
             controlPoint = characteristic
         } else {

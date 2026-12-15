@@ -40,7 +40,8 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
         units: UnitSystem = .imperial,
         container: ModelContainer = WalkRecorder.makeContainer(inMemory: true),
         treadmill: SavedDevice? = nil,
-        heartRateMonitor: SavedDevice? = nil
+        heartRateMonitor: SavedDevice? = nil,
+        carryOverDefaults: UserDefaults? = nil
     ) {
         self.container = container
         let settings = AppSettings(defaults: UserDefaults(suiteName: "AppStateTests-\(UUID().uuidString)")!, savesChanges: false)
@@ -48,7 +49,7 @@ private let t0 = Date(timeIntervalSince1970: 1_000_000)
         settings.treadmill = treadmill
         settings.heartRateMonitor = heartRateMonitor
         self.settings = settings
-        let recorder = WalkRecorder(context: ModelContext(container), now: clock.read)
+        let recorder = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: carryOverDefaults)
         state = AppState(link: fake, recorder: recorder, settings: settings, now: clock.read)
     }
 
@@ -473,6 +474,74 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     }
     #expect(h.state.beltState == .paused)
     #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aStopFromTheTreadmillEndsTheWalkOnceTheBeltIsStill() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillStopped)
+    #expect(h.state.beltState == .moving)
+    h.beltReading(speed: 0, distance: 505, elapsed: 301)
+    #expect(h.state.beltState == .idle)
+    #expect(h.state.totals == nil)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == false)
+    #expect(walks.first?.distanceMeters == 505)
+    #expect(!h.fake.strapWanted)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aSilentTreadmillAfterReconnectingKeepsItsWalk() {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.beltReading(speed: 0, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillDisconnected)
+    h.clock.now = t0 + 10
+    h.state.tick()
+    // A paused MC11 sends nothing after reconnecting, so the walk mustn't end after 2 minutes, or ever.
+    h.fake.emit(.treadmillConnected)
+    for hours in 1...10 {
+        h.clock.now = t0 + TimeInterval(hours * 3600)
+        h.state.tick()
+    }
+    #expect(h.state.beltState == .paused)
+    #expect(h.state.totals?.distanceMeters == 500)
+    #expect(h.fake.sent == [])
+}
+
+private let pretendTreadmill = SavedDevice(id: UUID(uuidString: "5CD1D151-08EE-4E17-B5C8-F16B94E5E814")!, name: "KS-AP-MC11")
+private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E20-9C2B-D0A4906B653B")!, name: "Office Treadmill")
+
+/// Walks to 505 m on `pretendTreadmill` and stops, then relaunches the app with `treadmill` chosen
+/// and sends a reading whose counters carry on from there.
+@MainActor private func relaunchAfterAStop(choosing treadmill: SavedDevice) -> Harness {
+    let defaults = UserDefaults(suiteName: "AppStateTests-\(UUID().uuidString)")!
+    let h = Harness(treadmill: pretendTreadmill, carryOverDefaults: defaults)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.fake.emit(.treadmillStopped)
+    h.beltReading(speed: 0, distance: 505, elapsed: 301)
+    #expect(h.state.beltState == .idle)
+
+    let relaunched = Harness(container: h.container, treadmill: treadmill, carryOverDefaults: defaults)
+    relaunched.fake.emit(.treadmillConnected)
+    relaunched.beltReading(speed: 400, distance: 520, elapsed: 310)
+    return relaunched
+}
+
+@Test @MainActor func aWalkAfterAStopAndARelaunchCountsOnlyTheNewPart() {
+    let relaunched = relaunchAfterAStop(choosing: pretendTreadmill)
+    #expect(relaunched.state.totals?.distanceMeters == 15)
+    #expect(relaunched.state.totals?.movingSeconds == 9)
+}
+
+@Test @MainActor func aWalkOnAnotherTreadmillAfterARelaunchCountsInFull() {
+    let relaunched = relaunchAfterAStop(choosing: otherTreadmill)
+    #expect(relaunched.state.totals?.distanceMeters == 520)
+    #expect(relaunched.state.totals?.movingSeconds == 310)
 }
 
 /// Collects what `connectShortcuts` registers, instead of taking over real global keys.

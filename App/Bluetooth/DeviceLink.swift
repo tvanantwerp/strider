@@ -3,6 +3,7 @@ import TreadmillCore
 
 /// Something that happened on the treadmill or strap connection.
 enum LinkEvent: Equatable, Sendable {
+    /// The treadmill connected and its readings are switched on. Until then it counts as disconnected.
     case treadmillConnected
     case treadmillDisconnected
     case strapConnected
@@ -11,6 +12,8 @@ enum LinkEvent: Equatable, Sendable {
     case reading(TreadmillReading)
     /// The speed the belt is heading for, in 0.01 km/h, announced as soon as it is set.
     case targetSpeed(Int)
+    /// The treadmill said it was stopped by the user, or reset. Never sent for a pause.
+    case treadmillStopped
     /// A heart rate from the strap. Not sent while the strap says it isn't touching skin.
     case heartRate(Int)
     /// Whether the strap is touching skin. Only sent by straps that report it.
@@ -24,6 +27,17 @@ enum LinkEvent: Equatable, Sendable {
     /// A nearby device of `kind` was seen while finding. `rssi` is its signal strength.
     /// Sent again and again while finding, so the signal keeps updating.
     case deviceSeen(DeviceKind, id: UUID, name: String?, rssi: Int)
+}
+
+extension LinkEvent {
+    /// The event for a Machine Status message, or nil for one the app doesn't use, such as a pause.
+    init?(_ status: MachineStatus) {
+        switch status {
+        case .targetSpeedChanged(let speed): self = .targetSpeed(speed)
+        case .stoppedByUser, .reset: self = .treadmillStopped
+        case .pausedByUser, .other: return nil
+        }
+    }
 }
 
 /// Whether this Mac's Bluetooth can be used right now.

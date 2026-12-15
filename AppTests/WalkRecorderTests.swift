@@ -168,6 +168,94 @@ private func reading(distance: Int, elapsed: Int, steps: Int = 0) -> TreadmillRe
     #expect(recorder.allWalks().isEmpty)
 }
 
+/// UserDefaults that counts every write, in a throwaway suite.
+///
+/// Removing a value also calls `set(nil, forKey:)` inside Foundation, so only `set` is counted.
+private final class CountingDefaults: UserDefaults {
+    private(set) var writes = 0
+
+    convenience init() {
+        self.init(suiteName: "WalkRecorderTests-\(UUID().uuidString)")!
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        writes += 1
+        super.set(value, forKey: defaultName)
+    }
+}
+
+/// Ends a walk at 1,000 m and 600 s after 2 minutes disconnected, as of `t0 + 200`.
+@MainActor private func walkThatTimedOut(recorder: WalkRecorder, clock: Clock) -> WalkTracker {
+    var tracker = WalkTracker()
+    feed(reading(distance: 1000, elapsed: 600, steps: 900), at: t0, tracker: &tracker, recorder: recorder, clock: clock)
+    tracker.treadmillDisconnected(at: t0 + 1)
+    clock.now = t0 + 200
+    recorder.record(tracker.tick(now: t0 + 200), tracker: tracker)
+    return tracker
+}
+
+@Test @MainActor func whereTheLastWalkLeftOffSurvivesARelaunch() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let defaults = CountingDefaults()
+    let clock = Clock()
+    let recorder = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: defaults)
+    _ = walkThatTimedOut(recorder: recorder, clock: clock)
+    #expect(recorder.allWalks().first?.isActive == false)
+
+    // The app quits and starts again, and the treadmill's session carries on from where the walk ended.
+    let relaunched = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: defaults)
+    var restored = relaunched.restoreTracker()
+    #expect(!restored.isActive)
+    restored.treadmillConnected(at: t0 + 300)
+    clock.now = t0 + 301
+    relaunched.record(restored.ingest(reading(distance: 1050, elapsed: 630, steps: 950), at: t0 + 301), tracker: restored)
+    #expect(restored.totals?.distanceMeters == 50)
+    #expect(restored.totals?.movingSeconds == 30)
+    #expect(relaunched.allWalks().first { $0.isActive }?.distanceMeters == 50)
+}
+
+@Test @MainActor func aNewSessionAfterARelaunchCountsInFull() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let defaults = CountingDefaults()
+    let clock = Clock()
+    let recorder = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: defaults)
+    _ = walkThatTimedOut(recorder: recorder, clock: clock)
+
+    let relaunched = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: defaults)
+    var restored = relaunched.restoreTracker()
+    clock.now = t0 + 301
+    relaunched.record(restored.ingest(reading(distance: 40, elapsed: 25, steps: 30), at: t0 + 301), tracker: restored)
+    #expect(restored.totals?.distanceMeters == 40)
+}
+
+@Test @MainActor func whereTheLastWalkLeftOffIsWrittenOnlyWhenItChanges() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let defaults = CountingDefaults()
+    let clock = Clock()
+    let recorder = WalkRecorder(context: ModelContext(container), now: clock.read, carryOverDefaults: defaults)
+    var tracker = walkThatTimedOut(recorder: recorder, clock: clock)
+    #expect(defaults.writes == 1)
+    // A whole day of clock ticks between walks writes nothing more.
+    for second in stride(from: 1, through: 24 * 3600, by: 60) {
+        clock.now = t0 + 200 + TimeInterval(second)
+        recorder.record(tracker.tick(now: clock.now), tracker: tracker)
+    }
+    #expect(defaults.writes == 1)
+    // A new walk starts, so there is nothing to carry over any more: one more write.
+    clock.now = t0 + 100_000
+    recorder.record(tracker.ingest(reading(distance: 30, elapsed: 20), at: clock.now), tracker: tracker)
+    recorder.record(tracker.ingest(reading(distance: 40, elapsed: 25), at: clock.now + 1), tracker: tracker)
+    #expect(defaults.writes == 2)
+}
+
+@Test @MainActor func withoutDefaultsNothingIsKeptBetweenLaunches() {
+    let container = WalkRecorder.makeContainer(inMemory: true)
+    let clock = Clock()
+    let recorder = makeRecorder(container, clock: clock)
+    _ = walkThatTimedOut(recorder: recorder, clock: clock)
+    #expect(makeRecorder(container, clock: clock).restoreTracker().carryOver == nil)
+}
+
 // MARK: Walks without steps
 
 /// Records a 30 s walk whose treadmill sends `treadmillSteps` (nil for no step count), then ends it.
