@@ -151,7 +151,7 @@ private struct Run {
     var run = Run.moving(at: 400)
     run.press(.pause)
     #expect(run.sent == [.pause])
-    #expect(run.belt.state == .pausing(lastSpeed: 400))
+    #expect(run.belt.state == .pausing(lastSpeed: nil))
     #expect(!run.belt.isBeltMoving)
 }
 
@@ -468,6 +468,252 @@ private struct Run {
     #expect(run.sent == [.pause])
 }
 
+// MARK: Things that end a waiting resume
+
+@Test func aStopFromTheTreadmillCancelsAWaitingResume() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.on(.treadmillStopped)
+    #expect(run.belt.waitingToResume == nil)
+    run.reading(0)
+    for _ in 0..<30 { run.wait(1) }
+    #expect(run.sent == [.pause])
+    #expect(run.startFailedReports == 0)
+}
+
+@Test func aStopFromTheTreadmillCancelsARetryingResume() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.answer = false
+    run.reading(0)
+    run.on(.treadmillStopped)
+    run.answer = true
+    for _ in 0..<10 { run.wait(1) }
+    #expect(run.sent == [.pause, .startOrResume])
+    #expect(run.belt.state == .stopped(since: t0))
+}
+
+@Test func aStopFromTheTreadmillDuringTheCountdownMeansTheBeltWontStart() {
+    var run = Run.slowingAfterAPause()
+    run.reading(0)
+    run.now += 60
+    run.press(.resume)
+    #expect(run.belt.isStarting)
+    run.on(.treadmillStopped)
+    #expect(!run.belt.isStarting)
+    #expect(run.belt.state == .stopped(since: t0 + 60))
+}
+
+@Test func aStopFromTheTreadmillWhileMovingChangesNothingForTheBelt() {
+    var run = Run.moving(at: 400)
+    run.on(.treadmillStopped)
+    #expect(run.belt.state == .moving(.init(speed: 400, target: nil)))
+}
+
+@Test func theMacGoingToSleepCancelsAWaitingResume() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.on(.macWillSleep)
+    #expect(run.belt.waitingToResume == nil)
+    run.now += 3600
+    run.reading(0)
+    for _ in 0..<30 { run.wait(1) }
+    #expect(run.sent == [.pause])
+}
+
+@Test func theMacGoingToSleepCancelsARetryingResume() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.answer = false
+    run.reading(0)
+    run.on(.macWillSleep)
+    run.answer = true
+    for _ in 0..<10 { run.wait(1) }
+    #expect(run.sent == [.pause, .startOrResume])
+}
+
+@Test func aTickLongAfterTheSlowdownLimitGivesUpInsteadOfStarting() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.wait(BeltController.slowdownLimit + 60)
+    #expect(run.sent == [.pause])
+    #expect(run.belt.waitingToResume == nil)
+    #expect(run.belt.state == .stopped(since: nil))
+    run.wait(1)
+    #expect(run.sent == [.pause])
+}
+
+@Test func aTickJustAfterTheSlowdownLimitStillStarts() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.wait(BeltController.slowdownLimit + 2)
+    #expect(run.sent == [.pause, .startOrResume])
+}
+
+@Test func aReadingAt0LongAfterTheSlowdownLimitGivesUpInsteadOfStarting() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.now += BeltController.slowdownLimit + 60
+    run.reading(0)
+    #expect(run.sent == [.pause])
+    #expect(run.belt.waitingToResume == nil)
+}
+
+@Test func aRetryLongOverdueGivesUpInsteadOfStarting() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.answer = false
+    run.reading(0)
+    run.answer = true
+    run.wait(60)
+    #expect(run.sent == [.pause, .startOrResume])
+    #expect(run.belt.waitingToResume == nil)
+    #expect(run.startFailedReports == 0)
+}
+
+// MARK: The first reading after a pause
+
+@Test func aHigherFirstReadingAfterAPauseKeepsThePauseProtection() {
+    var run = Run.moving(at: 300)
+    run.press(.pause)
+    run.reading(310)
+    #expect(!run.belt.isBeltMoving)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.pause])
+}
+
+@Test func aPauseDuringTheClimbKeepsThePauseProtection() {
+    var run = Run()
+    run.press(.resume)
+    run.reading(60)
+    run.press(.pause)
+    run.reading(90)
+    #expect(!run.belt.isBeltMoving)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.startOrResume, .pause])
+}
+
+@Test func aHigherFirstReadingAfterAPauseDoesntDropAWaitingResume() {
+    var run = Run.moving(at: 300)
+    run.press(.pause)
+    run.press(.resume)
+    run.reading(310)
+    #expect(run.belt.waitingToResume == .untilTheBeltStops)
+    run.reading(200)
+    run.reading(0)
+    #expect(run.sent == [.pause, .startOrResume])
+}
+
+// MARK: Targets announced before the treadmill says it started
+
+@Test func aTargetAnnouncedJustBeforeStartedIsTheRestartSpeed() {
+    var run = Run()
+    run.on(.targetAnnounced(hundredthsKmh: 300))
+    run.now += 2
+    run.on(.treadmillStarted)
+    run.reading(60)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.setSpeed(hundredthsKmh: 310)])
+}
+
+@Test func aTargetAnnouncedWhileAStartIsOnItsWayIsTheRestartSpeed() {
+    var run = Run()
+    run.answer = nil
+    run.press(.resume)
+    run.on(.targetAnnounced(hundredthsKmh: 300))
+    run.on(.commandSucceeded(.startOrResume))
+    run.answer = true
+    run.reading(60)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.startOrResume, .setSpeed(hundredthsKmh: 310)])
+}
+
+@Test func aTargetAnnouncedWhileAResumeWaitsIsTheRestartSpeed() {
+    var run = Run.slowingAfterAPause()
+    run.press(.resume)
+    run.answer = nil
+    run.reading(0)
+    run.on(.targetAnnounced(hundredthsKmh: 300))
+    run.on(.treadmillStarted)
+    run.answer = true
+    run.reading(60)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.pause, .startOrResume, .setSpeed(hundredthsKmh: 310)])
+}
+
+@Test func aTargetAnnouncedLongBeforeTheStartIsNotUsed() {
+    var run = Run()
+    run.on(.targetAnnounced(hundredthsKmh: 300))
+    run.now += 60
+    run.on(.treadmillStarted)
+    run.reading(60)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.setSpeed(hundredthsKmh: 170)])
+}
+
+@Test(arguments: [BeltController.Event.disconnected, .treadmillStopped, .treadmillPaused, .macWillSleep])
+func aTargetAnnouncedBeforeAStopOrPauseIsNotUsed(event: BeltController.Event) {
+    var run = Run()
+    run.on(.targetAnnounced(hundredthsKmh: 300))
+    run.on(event)
+    run.on(.treadmillStarted)
+    run.reading(60)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.setSpeed(hundredthsKmh: 170)])
+}
+
+// MARK: "Started" while the belt moves
+
+@Test func startedWhileMovingAtSpeedChangesNothing() {
+    var run = Run.moving(at: 400)
+    run.on(.targetAnnounced(hundredthsKmh: 450))
+    run.on(.treadmillStarted)
+    #expect(run.belt.state == .moving(.init(speed: 400, target: 450)))
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.setSpeed(hundredthsKmh: 460)])
+}
+
+@Test func startedWhileMovingBelowTheRestartSpeedStepsFromTheRestartSpeed() {
+    var run = Run.moving(at: 60)
+    run.on(.treadmillStarted)
+    run.press(.speedUp(.metric))
+    #expect(run.sent == [.setSpeed(hundredthsKmh: 170)])
+}
+
+// MARK: The countdown after a start
+
+@Test func theBeltIsStartingFromAnAcceptedStartUntilItMoves() {
+    var run = Run.slowingAfterAPause()
+    run.reading(0)
+    run.now += 60
+    #expect(!run.belt.isStarting)
+    run.press(.resume)
+    #expect(run.belt.isStarting)
+    run.reading(0)
+    #expect(run.belt.isStarting)
+    run.reading(60)
+    #expect(!run.belt.isStarting)
+    #expect(run.belt.isBeltMoving)
+}
+
+@Test func aBeltThatStopsAgainAfterAResumeCountsAsStopped() {
+    var run = Run()
+    run.press(.resume)
+    run.reading(60)
+    run.now += 5
+    run.reading(0)
+    #expect(run.belt.state == .stopped(since: t0 + 5))
+    #expect(!run.belt.isStarting)
+}
+
+@Test func pauseDuringTheCountdownIsSent() {
+    var run = Run()
+    run.press(.resume)
+    run.press(.pause)
+    #expect(run.sent == [.startOrResume, .pause])
+    #expect(run.belt.state == .stopped(since: t0))
+}
+
 // MARK: Only the owner's presses send commands
 
 /// A small random number generator with a fixed seed, so a failing run can be repeated.
@@ -485,39 +731,71 @@ private let otherEvents: [BeltController.Event] = [
     .reading(speedHundredthsKmh: 0), .reading(speedHundredthsKmh: 60), .reading(speedHundredthsKmh: 160),
     .reading(speedHundredthsKmh: 300), .reading(speedHundredthsKmh: 400),
     .targetAnnounced(hundredthsKmh: 0), .targetAnnounced(hundredthsKmh: 480),
-    .treadmillPaused, .treadmillStarted, .disconnected, .tick,
+    .treadmillPaused, .treadmillStarted, .treadmillStopped, .macWillSleep, .disconnected, .tick,
     .commandSucceeded(.pause), .commandSucceeded(.startOrResume), .commandSucceeded(.setSpeed(hundredthsKmh: 450)),
     .commandSucceeded(.requestControl),
     .commandFailed(.pause), .commandFailed(.startOrResume), .commandFailed(.setSpeed(hundredthsKmh: 450)),
 ]
 
+/// Moves the clock on by a second or two, or now and then by a minute, as if the Mac had slept.
+private func nextTime(after now: Date, using random: inout SeededGenerator) -> Date {
+    if Int.random(in: 0..<50, using: &random) == 0 { return now + 60 }
+    return now + Double(Int.random(in: 0...2, using: &random))
+}
+
+/// The name of a state, to check which states a random run reached.
+private func kind(of state: BeltController.State) -> String {
+    switch state {
+    case .stopped: "stopped"
+    case .moving: "moving"
+    case .pausing: "pausing"
+    case .resumeRequested: "resumeRequested"
+    case .resuming: "resuming"
+    }
+}
+
+/// Without any press, nothing is sent. The run still reaches every state but `resumeRequested`, which
+/// only a press can enter, because the treadmill's own messages and made-up answers move it around.
 @Test(arguments: 1...20)
 func withoutAnyPressNothingIsEverSent(seed: UInt64) {
     var random = SeededGenerator(state: seed)
     var belt = BeltController()
     var now = t0
+    var reached: Set<String> = []
     for _ in 0..<2000 {
-        now += Double(Int.random(in: 0...3, using: &random))
+        now = nextTime(after: now, using: &random)
         let actions = belt.handle(otherEvents.randomElement(using: &random)!, at: now)
+        reached.insert(kind(of: belt.state))
         #expect(!actions.contains { if case .send = $0 { true } else { false } })
     }
+    #expect(reached == ["stopped", "moving", "pausing", "resuming"])
 }
 
+/// Every command comes from a press, or is a start for a resume the owner pressed for and hasn't
+/// called off since. Pressing Pause, a disconnect, a stop from the treadmill or the Mac sleeping calls it off.
 @Test(arguments: 1...20)
 func commandsComeOnlyFromAPressOrAResumeTheOwnerAskedFor(seed: UInt64) {
     var random = SeededGenerator(state: seed)
     var belt = BeltController()
     var now = t0
     var startsSinceLastResumePress = 0
+    var resumeWanted = false
+    var reached: Set<String> = []
     for _ in 0..<3000 {
-        now += Double(Int.random(in: 0...2, using: &random))
+        now = nextTime(after: now, using: &random)
         let isPress = Int.random(in: 0..<5, using: &random) == 0
         let event: BeltController.Event = isPress
             ? .pressed(presses.randomElement(using: &random)!)
             : otherEvents.randomElement(using: &random)!
+        switch event {
+        case .pressed(.resume): resumeWanted = true
+        case .pressed(.pause), .disconnected, .treadmillStopped, .macWillSleep: resumeWanted = false
+        default: break
+        }
         let before = belt.state
         let actions = belt.handle(event, at: now)
         let sent = actions.filter { if case .send = $0 { true } else { false } }
+        reached.insert(kind(of: belt.state))
 
         if case .resumeRequested = belt.state, !isPress {
             if case .resumeRequested = before {} else {
@@ -530,9 +808,11 @@ func commandsComeOnlyFromAPressOrAResumeTheOwnerAskedFor(seed: UInt64) {
                 continue
             }
             #expect(sent == [.send(.startOrResume)])
+            if !resumeWanted { Issue.record("\(event) sent a start after the resume was called off, from \(before)") }
         }
         if event == .pressed(.resume) { startsSinceLastResumePress = 0 }
         startsSinceLastResumePress += sent.filter { $0 == .send(.startOrResume) }.count
         #expect(startsSinceLastResumePress <= 10)
     }
+    #expect(reached == ["stopped", "moving", "pausing", "resumeRequested", "resuming"])
 }

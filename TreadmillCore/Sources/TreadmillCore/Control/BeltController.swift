@@ -21,12 +21,14 @@ public struct TreadmillProfile: Equatable, Sendable {
 /// Decides what the treadmill's belt is doing and which commands the owner's presses send.
 ///
 /// It is a state machine: each event moves it from one `State` to the next and may ask for actions.
-/// Every pairing of state and event is handled in `transition(from:on:at:treadmill:)`.
+/// Every pairing of state and event is handled in `transition(from:on:at:treadmill:)`. Alongside the
+/// state it keeps `heldTarget`, a target the treadmill announced just before it started.
 ///
 /// The belt never does anything the owner didn't ask for. A command comes only from an owner's press,
 /// or from a resume the owner pressed for that is still waiting for the treadmill to be ready
-/// (`State.resumeRequested`). Nothing else ever enters that state, and pressing Pause, a disconnect,
-/// or the belt moving again ends it.
+/// (`State.resumeRequested`). Nothing else ever enters that state. Pressing Pause, a disconnect, the
+/// treadmill saying it stopped or reset, the Mac going to sleep, or the belt moving again ends it.
+/// So does a gap in ticks long enough to show the app wasn't running.
 ///
 /// It knows nothing about walks. Whether a still belt counts as paused or idle is up to `WalkTracker`.
 public struct BeltController: Sendable {
@@ -70,6 +72,9 @@ public struct BeltController: Sendable {
     /// The MC11 refuses to start while the belt slows down after a pause, and for a moment after it stops.
     /// So the start waits for a reading at 0, and a refused start is tried again for a few seconds.
     public struct ResumeRequest: Equatable, Sendable {
+        /// Tells this resume apart from any later one, so the app can drop a start it was holding
+        /// for a resume that has since ended.
+        public let id = UUID()
         /// When the owner pressed Resume.
         public var pressedAt: Date
         /// Whether the belt is still slowing down or has stopped.
@@ -90,6 +95,12 @@ public struct BeltController: Sendable {
         case slowing(lastSpeed: Int?)
         /// Stopped at `at`, or assumed stopped then because no reading at 0 came in time.
         case stopped(at: Date)
+    }
+
+    /// A target the treadmill announced while the belt was still or slowing after a pause.
+    public struct AnnouncedTarget: Equatable, Sendable {
+        public var hundredthsKmh: Int
+        public var at: Date
     }
 
     /// What a waiting resume is waiting for, for the panel to explain.
@@ -122,6 +133,11 @@ public struct BeltController: Sendable {
         case commandSucceeded(ControlCommand)
         /// A command the controller asked for was refused, timed out, or couldn't be sent.
         case commandFailed(ControlCommand)
+        /// The treadmill said it was stopped or reset (Machine Status `02 01` or `01`), or stopped by its
+        /// safety key (`03`). Never sent for a pause.
+        case treadmillStopped
+        /// The Mac is about to sleep.
+        case macWillSleep
         case disconnected
         /// A second or so has passed. The app sends one every second.
         case tick
@@ -142,9 +158,20 @@ public struct BeltController: Sendable {
     public static let retryInterval: TimeInterval = 1
     /// The longest a resume waits for a reading at 0 before trying to start anyway, in case it got lost.
     public static let slowdownLimit: TimeInterval = 20
+    /// How late a waiting resume's next try may be before it is dropped instead. Ticks come every second,
+    /// so a tick or reading this long after a try was due means the app wasn't running in between,
+    /// for example because the Mac slept. Starting the belt then would surprise whoever is near it.
+    public static let lateLimit: TimeInterval = 5
+    /// How long a target announced while the belt was still is kept for the next start.
+    public static let heldTargetLimit: TimeInterval = 10
 
     public private(set) var state: State
     public let treadmill: TreadmillProfile
+    /// The last target the treadmill announced while the belt was stopped, slowing after a pause, or waiting
+    /// to resume. Some treadmills announce the restart target just before they say they started, so it
+    /// becomes the restart speed if a start follows within `heldTargetLimit`. A pause, stop, disconnect
+    /// or the Mac sleeping forgets it, and so does the belt moving.
+    public private(set) var heldTarget: AnnouncedTarget?
 
     public init(treadmill: TreadmillProfile = .mc11, state: State = .stopped(since: nil)) {
         self.treadmill = treadmill
@@ -160,6 +187,20 @@ public struct BeltController: Sendable {
         }
     }
 
+    /// True when the treadmill has accepted a start or said it started, and the belt hasn't moved yet.
+    /// The MC11 counts down 3, 2, 1 first.
+    public var isStarting: Bool {
+        guard case .resuming(let resuming) = state else { return false }
+        return (resuming.lastSpeed ?? 0) == 0
+    }
+
+    /// The waiting resume, if there is one. A start the app held back to send in turn should go out
+    /// only if this is still the resume it was asked for.
+    public var waitingResumeID: UUID? {
+        guard case .resumeRequested(let request) = state else { return nil }
+        return request.id
+    }
+
     /// What a resume the owner asked for is waiting for, for the screens to show, or nil when there is nothing to show.
     public var waitingToResume: ResumeWait? {
         guard case .resumeRequested(let request) = state, request.showsWait else { return nil }
@@ -171,7 +212,13 @@ public struct BeltController: Sendable {
 
     /// Moves to the next state and returns what to do.
     public mutating func handle(_ event: Event, at now: Date) -> [Action] {
-        let (next, actions) = Self.transition(from: state, on: event, at: now, treadmill: treadmill)
+        var (next, actions) = Self.transition(from: state, on: event, at: now, treadmill: treadmill)
+        if case .resuming(var resuming) = next, !state.isResuming,
+           let held = heldTarget, now <= held.at + Self.heldTargetLimit {
+            resuming.target = held.hundredthsKmh
+            next = .resuming(resuming)
+        }
+        heldTarget = Self.heldTarget(heldTarget, before: state, after: next, on: event, at: now)
         state = next
         return actions
     }
@@ -210,7 +257,7 @@ public struct BeltController: Sendable {
             return (state, [.send(.startOrResume)])
         case .reading(let speed):
             return speed > 0 ? (.moving(Moving(speed: speed, target: nil)), []) : (state, [])
-        case .targetAnnounced, .treadmillPaused, .tick:
+        case .targetAnnounced, .treadmillPaused, .treadmillStopped, .macWillSleep, .tick:
             return (state, [])
         case .treadmillStarted, .commandSucceeded(.startOrResume):
             return (.resuming(Resuming(target: treadmill.restartSpeed, lastSpeed: nil)), [])
@@ -241,8 +288,12 @@ public struct BeltController: Sendable {
         case .targetAnnounced(let target):
             return (.moving(Moving(speed: moving.speed, target: target > 0 ? target : nil)), [])
         case .treadmillPaused, .commandSucceeded(.pause):
-            return (.pausing(lastSpeed: moving.speed), [])
+            // The baseline for noticing the belt speeding up again is the first reading after the pause,
+            // because the belt may still be climbing when the pause is accepted.
+            return (.pausing(lastSpeed: nil), [])
         case .treadmillStarted:
+            // Already at the restart speed or faster, a late or doubled "started" changes nothing.
+            if moving.speed >= treadmill.restartSpeed { return (state, []) }
             return (.resuming(Resuming(target: treadmill.restartSpeed, lastSpeed: moving.speed)), [])
         case .commandSucceeded(.setSpeed(let target)):
             // The MC11 doesn't seem to announce targets the Mac sets, so this is the only news of it.
@@ -254,7 +305,7 @@ public struct BeltController: Sendable {
             return (state, command == .startOrResume ? [.reportStartFailed] : [])
         case .disconnected:
             return (.stopped(since: nil), [])
-        case .tick:
+        case .treadmillStopped, .macWillSleep, .tick:
             return (state, [])
         }
     }
@@ -277,7 +328,7 @@ public struct BeltController: Sendable {
             // Speeding up again means someone resumed the belt from the treadmill's panel.
             if let lastSpeed, speed > lastSpeed { return (.moving(Moving(speed: speed, target: nil)), []) }
             return (.pausing(lastSpeed: speed), [])
-        case .targetAnnounced, .treadmillPaused, .tick:
+        case .targetAnnounced, .treadmillPaused, .treadmillStopped, .macWillSleep, .tick:
             return (state, [])
         case .treadmillStarted, .commandSucceeded(.startOrResume):
             return (.resuming(Resuming(target: treadmill.restartSpeed, lastSpeed: lastSpeed)), [])
@@ -297,16 +348,14 @@ public struct BeltController: Sendable {
         switch event {
         case .pressed(.speedUp), .pressed(.speedDown), .pressed(.resume):
             return (state, [])
-        case .pressed(.pause):
+        case .pressed(.pause), .treadmillStopped, .macWillSleep:
             // The belt is already pausing or paused, so cancelling the resume is all there is to do.
-            switch request.belt {
-            case .slowing(let lastSpeed): return (.pausing(lastSpeed: lastSpeed), [])
-            case .stopped(let at): return (.stopped(since: at), [])
-            }
+            return (cancelled(request), [])
         case .reading(let speed):
             switch request.belt {
             case .slowing(let lastSpeed):
                 if speed == 0 {
+                    if now > request.pressedAt + slowdownLimit + lateLimit { return (.stopped(since: now), []) }
                     var next = request
                     next.belt = .stopped(at: now)
                     return trySending(next)
@@ -345,10 +394,13 @@ public struct BeltController: Sendable {
             guard !request.isSending else { return (state, []) }
             var next = request
             if case .slowing = request.belt, now >= request.pressedAt + slowdownLimit {
+                // By now the belt has surely stopped, so a resume that is dropped leaves it stopped.
+                if now > request.pressedAt + slowdownLimit + lateLimit { return (.stopped(since: nil), []) }
                 next.belt = .stopped(at: now)
                 return trySending(next)
             }
             if let retryAt = request.retryAt, now >= retryAt {
+                if now > retryAt + lateLimit { return (cancelled(request), []) }
                 next.retryAt = nil
                 return trySending(next)
             }
@@ -372,18 +424,22 @@ public struct BeltController: Sendable {
             return (state, beltMoves ? [] : [.send(.startOrResume)])
         case .reading(let speed):
             if speed >= resuming.target { return (.moving(Moving(speed: speed, target: nil)), []) }
+            if speed == 0, beltMoves { return (.stopped(since: now), []) }
             return (.resuming(Resuming(target: resuming.target, lastSpeed: speed)), [])
         case .targetAnnounced(let target):
             return target > 0 ? (.resuming(Resuming(target: target, lastSpeed: resuming.lastSpeed)), []) : (state, [])
         case .treadmillPaused, .commandSucceeded(.pause):
-            if let lastSpeed = resuming.lastSpeed, lastSpeed > 0 { return (.pausing(lastSpeed: lastSpeed), []) }
-            return (.stopped(since: now), [])
+            return (beltMoves ? .pausing(lastSpeed: nil) : .stopped(since: now), [])
+        case .treadmillStopped:
+            // A stop before the belt moved means it isn't going to start. After that, the readings tell.
+            return (beltMoves ? state : .stopped(since: now), [])
         case .commandSucceeded(.setSpeed(let target)):
             if let lastSpeed = resuming.lastSpeed, lastSpeed > 0 {
                 return (.moving(Moving(speed: lastSpeed, target: target)), [])
             }
             return (.resuming(Resuming(target: target, lastSpeed: resuming.lastSpeed)), [])
-        case .treadmillStarted, .commandSucceeded(.startOrResume), .commandSucceeded(.requestControl), .tick:
+        case .treadmillStarted, .commandSucceeded(.startOrResume), .commandSucceeded(.requestControl),
+             .macWillSleep, .tick:
             return (state, [])
         case .commandFailed(let command):
             return (state, command == .startOrResume ? [.reportStartFailed] : [])
@@ -393,6 +449,29 @@ public struct BeltController: Sendable {
     }
 
     // MARK: Helpers
+
+    /// Where the belt is left when a waiting resume ends without a start.
+    private static func cancelled(_ request: ResumeRequest) -> State {
+        switch request.belt {
+        case .slowing(let lastSpeed): .pausing(lastSpeed: lastSpeed)
+        case .stopped(let at): .stopped(since: at)
+        }
+    }
+
+    /// The target to keep for the next start after `event` moved the controller from `before` to `after`.
+    private static func heldTarget(
+        _ held: AnnouncedTarget?, before: State, after: State, on event: Event, at now: Date
+    ) -> AnnouncedTarget? {
+        switch event {
+        case .targetAnnounced(let target) where target > 0 && before.isStill:
+            return AnnouncedTarget(hundredthsKmh: target, at: now)
+        case .pressed(.pause), .commandSucceeded(.pause), .treadmillPaused, .treadmillStopped, .macWillSleep,
+             .disconnected:
+            return nil
+        default:
+            return after.isStill ? held : nil
+        }
+    }
 
     /// Sends a start for the waiting resume, unless one is already on its way.
     private static func trySending(_ request: ResumeRequest) -> (State, [Action]) {
@@ -406,5 +485,20 @@ public struct BeltController: Sendable {
     private static func step(from basis: Int, up: Bool, units: UnitSystem, treadmill: TreadmillProfile) -> [Action] {
         let target = SpeedStepper.next(from: basis, up: up, units: units, range: treadmill.speedRange)
         return target == basis ? [] : [.send(.setSpeed(hundredthsKmh: target))]
+    }
+}
+
+extension BeltController.State {
+    /// True while the belt is stopped, slowing after a pause, or waiting to resume, when the treadmill's
+    /// announced targets aren't used straight away.
+    fileprivate var isStill: Bool {
+        switch self {
+        case .stopped, .pausing, .resumeRequested: true
+        case .moving, .resuming: false
+        }
+    }
+
+    fileprivate var isResuming: Bool {
+        if case .resuming = self { true } else { false }
     }
 }
