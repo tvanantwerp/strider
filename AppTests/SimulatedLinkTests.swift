@@ -82,6 +82,35 @@ import TreadmillCore
     #expect((resumed.first!.steps ?? 0) >= (paused.steps ?? 0))
 }
 
+@Test @MainActor func simulatedTreadmillSaysWhenItPausesAndStarts() async throws {
+    let h = Harness()
+    h.advance(30)
+    try await h.link.send(.pause)
+    #expect(h.events.last == .treadmillPaused)
+    h.advance(20)
+    try await h.link.send(.startOrResume)
+    h.advance(2)
+    #expect(!h.events.contains(.treadmillStarted))
+    h.advance(1)
+    #expect(h.events.contains(.treadmillStarted))
+}
+
+@Test @MainActor func simulatedTreadmillRefusesToStartUntilTwoSecondsAfterTheBeltStops() async throws {
+    let h = Harness()
+    h.advance(30)
+    try await h.link.send(.pause)
+    h.advance(1)
+    await #expect(throws: LinkError.rejected(.failed)) { try await h.link.send(.startOrResume) }
+    while h.advance(1).last?.speedHundredthsKmh != 0 {}
+    await #expect(throws: LinkError.rejected(.failed)) { try await h.link.send(.startOrResume) }
+    h.advance(1)
+    await #expect(throws: LinkError.rejected(.failed)) { try await h.link.send(.startOrResume) }
+    h.advance(1)
+    try await h.link.send(.startOrResume)
+    h.advance(3)
+    #expect(h.readings.last?.speedHundredthsKmh == 160)
+}
+
 @Test @MainActor func simulatedLinkRefusesInvalidSpeedWithoutActingOnIt() async {
     let h = Harness()
     for speed in [90, 405, 1210] {

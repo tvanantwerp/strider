@@ -83,6 +83,8 @@ The treadmill only accepts one Bluetooth connection at a time, so close KingSmit
 
 After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's doing, not the app's.
 
+After a pause, the treadmill won't start again until the belt has stopped and a second or two has passed. If you press Resume before then, Strider waits and resumes the belt as soon as the treadmill is ready. The panel says it's waiting, and **Cancel Resume** keeps the belt paused instead. The button stays **Cancel Resume** until the belt moves. Strider stops waiting, and sends nothing, if the treadmill says it stopped or reset, or your Mac goes to sleep.
+
 **What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Choosing a different treadmill in Settings also ends the walk, so two treadmills' sessions are never saved as one walk. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
 **Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark. Many treadmills and straps don't count steps. When only one of them does, the app shows that count. When neither does, steps are left out of the screens, and the step columns in the CSV export are left empty.
@@ -109,6 +111,8 @@ build/DerivedData/Build/Products/Debug/Strider.app/Contents/MacOS/Strider -simul
 Pretend walks are only kept in memory, so they never mix with your real history. A simulated run also leaves the launch at login setting alone.
 
 A simulated run starts with a pretend treadmill and heart rate monitor already chosen. **Find…** in Settings lists pretend devices to choose from. Choices and other settings changes made in a simulated run aren't saved.
+
+Like the WalkingPad MC11, the pretend treadmill won't start the belt while it slows down after a pause, or for 2 seconds after it stops. Press Pause and then Resume straight away to see Strider wait for it.
 
 More options change what the pretend devices do after a number of seconds, to try out what happens when a walk ends or the strap drops out:
 

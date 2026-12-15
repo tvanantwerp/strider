@@ -5,32 +5,45 @@ import Observation
 import os
 import TreadmillCore
 
-/// What the belt is doing, as far as the app can tell.
+/// What the belt is doing, as far as the app can tell, for the screens.
 enum BeltState: Equatable, Sendable {
     /// No walk is in progress.
     case idle
     /// A walk is in progress and the latest reading since the treadmill connected shows the belt moving.
     case moving
-    /// A walk is in progress, but the belt is stopped, is slowing after the Mac paused it,
+    /// A walk is in progress, but the belt is stopped, is slowing after a pause,
     /// or the app hasn't heard from it since it connected.
     case paused
+    /// The owner pressed Resume while the belt was still slowing down after a pause, or just after it
+    /// stopped, and the treadmill isn't ready to start yet. Or, during a walk, the treadmill has accepted
+    /// a start and is counting down before the belt moves.
+    case waitingToResume
+}
+
+extension BeltState {
+    /// What the panel's main button and the pause or resume shortcut ask for: a pause while the belt
+    /// moves, which also cancels a resume that is waiting or counting down, and otherwise a start or resume.
+    var primaryPress: BeltController.Press {
+        switch self {
+        case .moving, .waitingToResume: .pause
+        case .idle, .paused: .resume
+        }
+    }
 }
 
 /// The app's live state and the owner's commands. The menu bar panel, the main window and the
 /// keyboard shortcuts all read from and call into this.
 ///
-/// Commands go to the treadmill only from `speedUp()`, `speedDown()`, `primaryAction()`,
-/// `pauseOrResume()` and `startWalk()`. Nothing else here ever sends one. The keyboard shortcuts
-/// call only those, once `connectShortcuts()` has run.
+/// Commands go to the treadmill only because of `speedUp()`, `speedDown()`, `primaryAction()`,
+/// `pauseOrResume()` and `startWalk()`. The keyboard shortcuts call only those, once `connectShortcuts()`
+/// has run. `BeltController` decides which commands a press sends. The one that can go out after the press
+/// itself is a start for a resume the owner pressed for while the treadmill wasn't ready yet.
 ///
 /// Seeing a device never chooses it. Only `choose(_:)` does.
 @Observable @MainActor final class AppState {
-    /// How long a speed the Mac sent stays the basis for the next press.
-    static let sentTargetLifetime: TimeInterval = 2
-    /// The speed the belt restarts at after a start or resume, in 0.01 km/h, whatever it was before.
-    /// The treadmill doesn't announce it. See check 4 in docs/hardware-notes.md.
-    static let restartSpeed = 160
     static let startFailedMessage = "Couldn't start the belt from the Mac. Use the treadmill's own buttons."
+    static let waitingForTheBeltText = "Resuming once the belt stops…"
+    static let waitingForTheTreadmillText = "Resuming once the treadmill is ready…"
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Strider", category: "commands")
 
@@ -64,38 +77,30 @@ enum BeltState: Equatable, Sendable {
     var liveSteps: Int? { StepSummary.liveShown(walk: totals?.steps, latestReading: latest) }
 
     var beltState: BeltState {
+        if belt.waitingToResume != nil { return .waitingToResume }
         guard tracker.isActive else { return .idle }
-        if pauseHold != nil { return .paused }
-        return tracker.isBeltMoving ? .moving : .paused
+        if belt.isStarting { return .waitingToResume }
+        return belt.isBeltMoving ? .moving : .paused
+    }
+
+    /// What a resume the owner pressed for is waiting for, in words, or nil when nothing is waiting.
+    var beltNotice: String? {
+        switch belt.waitingToResume {
+        case .untilTheBeltStops: Self.waitingForTheBeltText
+        case .untilTheTreadmillIsReady: Self.waitingForTheTreadmillText
+        case nil: nil
+        }
     }
 
     private var tracker: WalkTracker
-    /// Set from when the treadmill accepts a pause from the Mac until the belt stops, a resume is
-    /// accepted, the treadmill disconnects, or the belt speeds up again (someone resumed it from the panel).
-    ///
-    /// The belt takes about 5 seconds to slow down after a pause, and its readings show a speed above 0
-    /// all that time. Without this, the speed buttons would stay live and could speed the paused belt back up.
-    private var pauseHold: PauseHold?
-
-    /// What the pause hold remembers.
-    private struct PauseHold {
-        /// The speed in the last reading since the pause, or nil if none has arrived yet.
-        var lastSpeed: Int?
-    }
+    private var belt = BeltController()
 
     @ObservationIgnored private let link: DeviceLink
     @ObservationIgnored private let recorder: WalkRecorder
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let now: () -> Date
 
-    /// The last speed the treadmill accepted from the Mac, and when. Dropped when a newer target is announced.
-    @ObservationIgnored private var lastSentTarget: (speed: Int, at: Date)?
-    /// The latest known target: the last one the treadmill announced (from its panel buttons)
-    /// or the last one the Mac set, whichever came later.
-    @ObservationIgnored private var announcedTarget: Int?
-    /// `restartSpeed` after a start or resume, until a newer target is known or the belt reaches it.
-    @ObservationIgnored private var restartTarget: Int?
-    /// The owner's most recent command, which the next one waits for.
+    /// The most recent command, which the next one waits for.
     @ObservationIgnored private var commandInProgress: Task<Void, Never>?
     @ObservationIgnored private var tickTimer: Task<Void, Never>?
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
@@ -218,121 +223,101 @@ enum BeltState: Equatable, Sendable {
 
     /// Raises the speed one step (0.1 mph or 0.1 km/h). Does nothing unless the belt is moving.
     func speedUp() async {
-        await inTurn { [self] in await changeSpeed(up: true) }
+        await inTurn { [self] in await apply(.pressed(.speedUp(settings.units))) }.value
     }
 
     /// Lowers the speed one step (0.1 mph or 0.1 km/h). Does nothing unless the belt is moving.
     func speedDown() async {
-        await inTurn { [self] in await changeSpeed(up: false) }
+        await inTurn { [self] in await apply(.pressed(.speedDown(settings.units))) }.value
     }
 
-    /// The panel's main button: Start when idle, Pause while moving, Resume while paused.
+    /// The panel's main button: Start when idle, Pause while moving, Resume while paused,
+    /// and while waiting to resume, a press that cancels the resume.
     ///
     /// Like `pauseOrResume()` and `startWalk()`, it decides what to do from the belt's state when pressed,
     /// not after earlier presses finish, so pressing Pause twice sends two pauses rather than a pause and a resume.
     func primaryAction() async {
-        let state = beltState
-        await inTurn { [self] in
-            switch state {
-            case .idle: await startOrResume()
-            case .moving: await pause()
-            case .paused: await startOrResume()
-            }
-        }
+        await press(beltState.primaryPress)
     }
 
-    /// Pauses a moving belt or resumes a paused one. Does nothing when no walk is in progress,
-    /// so a stray key press can't start the belt while nobody is on it.
+    /// Pauses a moving belt or resumes a paused one, or cancels a resume that is waiting. Does nothing when
+    /// no walk is in progress, so a stray key press can't start the belt while nobody is on it.
     func pauseOrResume() async {
-        let state = beltState
-        await inTurn { [self] in
-            switch state {
-            case .idle: return
-            case .moving: await pause()
-            case .paused: await startOrResume()
-            }
-        }
+        await press(beltState == .idle ? nil : beltState.primaryPress)
     }
 
-    /// Starts the belt. Does nothing if it was moving when pressed.
+    /// Starts the belt. Does nothing if it was moving when pressed, or if a resume is already on its way.
     func startWalk() async {
-        let state = beltState
-        await inTurn { [self] in
-            guard state != .moving else { return }
-            await startOrResume()
-        }
+        await press(beltState == .moving || beltState == .waitingToResume ? nil : .resume)
     }
 
-    /// Runs owner commands one at a time, in the order pressed, so each one sees what the previous one did.
-    private func inTurn(_ command: @escaping @MainActor () async -> Void) async {
+    /// Hands a press to the belt controller once the commands before it are done. Does nothing for nil.
+    private func press(_ press: BeltController.Press?) async {
+        guard let press else { return }
+        await inTurn { [self] in await apply(.pressed(press)) }.value
+    }
+
+    /// Runs commands one at a time, in the order asked for, so each one sees what the previous one did.
+    ///
+    /// The turn is taken straight away, not when the returned task starts, so nothing can jump the queue.
+    /// Tests use it to hold the queue, as a command waiting for the treadmill's answer would.
+    @discardableResult
+    func inTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let previous = commandInProgress
         let current = Task {
             await previous?.value
-            await command()
+            await work()
         }
         commandInProgress = current
-        await current.value
+        return current
     }
 
-    private func changeSpeed(up: Bool) async {
-        guard beltState == .moving, let basis = speedBasis() else { return }
-        let target = SpeedStepper.next(from: basis, up: up, units: settings.units)
-        guard target != basis else { return }
-        if await send(.setSpeed(hundredthsKmh: target)) {
-            lastSentTarget = (target, now())
-            // The MC11 doesn't seem to announce targets the Mac sets, so an older announcement
-            // would otherwise outrank this once the 2 s window ends.
-            announcedTarget = target
-            restartTarget = nil
+    /// Waits until every command asked for so far has been answered. Tests use it.
+    func commandsFinished() async {
+        await commandInProgress?.value
+    }
+
+    /// Gives one event to the belt controller, then carries out what it asks for.
+    private func apply(_ event: BeltController.Event) async {
+        await perform(belt.handle(event, at: now()))
+    }
+
+    /// Carries out the belt controller's actions in order, feeding each command's answer back in.
+    private func perform(_ actions: [BeltController.Action]) async {
+        for action in actions {
+            switch action {
+            case .send(let command):
+                let accepted = await send(command)
+                await apply(accepted ? .commandSucceeded(command) : .commandFailed(command))
+            case .reportStartFailed:
+                message = Self.startFailedMessage
+            }
         }
     }
 
-    /// The speed to step from.
+    /// Gives an event from the treadmill, the clock or the Mac to the belt controller. Any command it asks
+    /// for (only ever a start for a resume the owner pressed for) waits its turn behind the owner's commands.
     ///
-    /// The belt takes several seconds to reach a new target, so the reported speed lags behind.
-    /// Stepping from it mid-change could slow the belt when the owner pressed +. So this prefers the
-    /// newer of a target the Mac sent under 2 s ago and the target the treadmill last announced
-    /// (a new announcement drops the Mac's older target), then the restart speed after a start or
-    /// resume, and only then the reading.
-    private func speedBasis() -> Int? {
-        if let lastSentTarget, now().timeIntervalSince(lastSentTarget.at) < Self.sentTargetLifetime {
-            return lastSentTarget.speed
-        }
-        return announcedTarget ?? restartTarget ?? latest?.speedHundredthsKmh
-    }
-
-    /// Forgets every speed target, because a pause or a restart makes them all out of date.
-    private func forgetTargets() {
-        lastSentTarget = nil
-        announcedTarget = nil
-        restartTarget = nil
-    }
-
-    private func pause() async {
-        if await send(.pause) {
-            forgetTargets()
-            pauseHold = PauseHold()
-        }
-    }
-
-    private func startOrResume() async {
-        if await send(.startOrResume) {
-            forgetTargets()
-            restartTarget = Self.restartSpeed
-            pauseHold = nil
-        } else {
-            message = Self.startFailedMessage
+    /// The start is decided now but sent later, so it goes out only if the same resume is still waiting
+    /// by then. Otherwise a Cancel Resume pressed just before could be overtaken by it.
+    private func feedBelt(_ event: BeltController.Event) {
+        let actions = belt.handle(event, at: now())
+        guard !actions.isEmpty, let resume = belt.waitingResumeID else { return }
+        inTurn { [self] in
+            guard belt.waitingResumeID == resume else { return }
+            await perform(actions)
         }
     }
 
     /// Sends one command, returning whether the treadmill accepted it.
     private func send(_ command: ControlCommand) async -> Bool {
         message = nil
+        Self.log.notice("Sending \(String(describing: command), privacy: .public)")
         do {
             try await link.send(command)
             return true
         } catch {
-            Self.log.error("Command \(String(describing: command)) failed: \(String(describing: error))")
+            Self.log.notice("Command \(String(describing: command), privacy: .public) failed: \(String(describing: error), privacy: .public)")
             return false
         }
     }
@@ -349,8 +334,7 @@ enum BeltState: Equatable, Sendable {
             record([])
         case .treadmillDisconnected:
             treadmillConnected = false
-            forgetTargets()
-            pauseHold = nil
+            feedBelt(.disconnected)
             tracker.treadmillDisconnected(at: time)
             record([])
         case .strapConnected:
@@ -363,20 +347,22 @@ enum BeltState: Equatable, Sendable {
             record([])
         case .reading(let reading):
             latest = reading
-            updateTargetsAndHold(speed: reading.speedHundredthsKmh)
+            feedBelt(.reading(speedHundredthsKmh: reading.speedHundredthsKmh))
             let beltWasMoving = tracker.isBeltMoving
             record(tracker.ingest(reading, at: time))
             if !beltWasMoving, tracker.isBeltMoving { strapRule.beltStartedMoving() }
         case .treadmillStopped:
+            feedBelt(.treadmillStopped)
             record(tracker.treadmillStopped(at: time))
         case .targetSpeed(let speed):
-            if speed > 0 {
-                announcedTarget = speed
-                lastSentTarget = nil
-                restartTarget = nil
-            } else {
-                announcedTarget = nil
-            }
+            feedBelt(.targetAnnounced(hundredthsKmh: speed))
+        case .treadmillStoppedBySafetyKey:
+            // The walk carries on, as after a pause. It ends as usual if the counters start again from zero.
+            feedBelt(.treadmillStopped)
+        case .treadmillPaused:
+            feedBelt(.treadmillPaused)
+        case .treadmillStarted:
+            feedBelt(.treadmillStarted)
         case .heartRate(let bpm):
             heartRate = bpm
             tracker.ingestHeartRate(bpm, at: time)
@@ -411,28 +397,11 @@ enum BeltState: Equatable, Sendable {
         }
     }
 
-    /// Applies what a reading's speed says about the speed targets and the pause hold.
-    ///
-    /// The restart target survives a reading of 0, because after a resume the readings can start at 0 and climb.
-    private func updateTargetsAndHold(speed: Int) {
-        if speed == 0 {
-            announcedTarget = nil
-            pauseHold = nil
-        } else if let hold = pauseHold {
-            if let lastSpeed = hold.lastSpeed, speed > lastSpeed {
-                pauseHold = nil
-            } else {
-                pauseHold = PauseHold(lastSpeed: speed)
-            }
-        }
-        if speed >= Self.restartSpeed {
-            restartTarget = nil
-        }
-    }
-
-    /// Moves the walk's timeout clock and the strap's skin contact clock on. The 1 s timer calls this; tests call it directly.
+    /// Moves the walk's timeout clock, the strap's skin contact clock and any waiting resume on.
+    /// The 1 s timer calls this; tests call it directly.
     func tick() {
         let time = now()
+        feedBelt(.tick)
         record(tracker.tick(now: time))
         strapRule.tick(now: time)
         updateStrapConnection()
@@ -474,12 +443,16 @@ enum BeltState: Equatable, Sendable {
         ]
     }
 
-    private func macWillSleep() {
+    /// Ends any waiting resume, so the belt can't start out of the blue when the Mac wakes, and tells
+    /// the walk tracker. The app calls it when the Mac is about to sleep; tests call it directly.
+    func macWillSleep() {
+        feedBelt(.macWillSleep)
         tracker.macWillSleep(at: now())
         record([])
     }
 
-    private func macDidWake() {
+    /// Tells the walk tracker the Mac woke. The app calls it when the Mac wakes; tests call it directly.
+    func macDidWake() {
         tracker.macDidWake(at: now())
         record([])
     }
