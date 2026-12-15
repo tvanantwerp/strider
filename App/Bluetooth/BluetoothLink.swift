@@ -354,7 +354,7 @@ import TreadmillCore
             // The raw bytes, because an unusual result code is read as "failed", and the code tells
             // which reason the treadmill gave for refusing.
             let bytes = data.map { String(format: "%02x", $0) }.joined(separator: " ")
-            Self.commandLog.info("The treadmill answered \(bytes, privacy: .public)")
+            Self.commandLog.notice("The treadmill answered \(bytes, privacy: .public)")
             guard let reply = try? ControlReply.parse(data),
                   let pending = pendingReply, pending.opcode == reply.requestOpcode else { return }
             finishPendingReply(id: pending.id, with: .success(reply.result))

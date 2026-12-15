@@ -302,12 +302,12 @@ extension BeltState {
     /// Sends one command, returning whether the treadmill accepted it.
     private func send(_ command: ControlCommand) async -> Bool {
         message = nil
-        Self.log.info("Sending \(String(describing: command), privacy: .public)")
+        Self.log.notice("Sending \(String(describing: command), privacy: .public)")
         do {
             try await link.send(command)
             return true
         } catch {
-            Self.log.error("Command \(String(describing: command), privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            Self.log.notice("Command \(String(describing: command), privacy: .public) failed: \(String(describing: error), privacy: .public)")
             return false
         }
     }
