@@ -361,15 +361,21 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.pause, .setSpeed(hundredthsKmh: 170)])
 }
 
-@Test @MainActor func primaryActionDuringPauseHoldResumes() async {
+@Test @MainActor func primaryActionWhileTheBeltSlowsResumesOnceItStops() async {
     let h = Harness()
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400)
     await h.state.primaryAction()
     h.beltReading(speed: 300, distance: 101, elapsed: 61)
     await h.state.primaryAction()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .waitingToResume)
+    #expect(h.state.beltNotice == "Resuming once the belt stops…")
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
     #expect(h.fake.sent == [.pause, .startOrResume])
-    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    #expect(h.state.beltNotice == nil)
+    h.beltReading(speed: 160, distance: 103, elapsed: 62)
     #expect(h.state.beltState == .moving)
 }
 
@@ -394,7 +400,7 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.startOrResume, .setSpeed(hundredthsKmh: 170)])
 }
 
-@Test @MainActor func resumeDuringThePauseHoldForgetsTheOldTargets() async {
+@Test @MainActor func resumeWhileTheBeltSlowsForgetsTheOldTargets() async {
     let h = Harness(units: .metric)
     h.fake.emit(.treadmillConnected)
     h.beltReading(speed: 400)
@@ -403,9 +409,99 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     await h.state.pauseOrResume()
     h.beltReading(speed: 300, distance: 101, elapsed: 61)
     await h.state.pauseOrResume()
-    h.beltReading(speed: 250, distance: 102, elapsed: 62)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
     await h.state.speedUp()
-    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 570), .pause, .startOrResume, .setSpeed(hundredthsKmh: 260)])
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 570), .pause, .startOrResume, .setSpeed(hundredthsKmh: 170)])
+}
+
+@Test @MainActor func aStartRefusedJustAfterAPauseIsTriedAgainWithoutAnError() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.pauseOrResume()
+    h.fake.nextResult = .failed
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    #expect(h.state.message == nil)
+    #expect(h.state.beltNotice == "Resuming once the treadmill is ready…")
+    h.clock.now = t0 + 1
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.state.message == nil)
+    h.fake.nextResult = .success
+    h.clock.now = t0 + 2
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume, .startOrResume, .startOrResume])
+    #expect(h.state.message == nil)
+    #expect(h.state.beltState == .paused)
+    #expect(h.state.beltNotice == nil)
+}
+
+@Test @MainActor func theStartErrorAppearsOnlyOnceTheTreadmillHasHadTimeToGetReady() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.pauseOrResume()
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
+    h.fake.nextResult = .failed
+    await h.state.pauseOrResume()
+    for second in 1...4 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+        await h.state.commandsFinished()
+        #expect(h.state.message == nil)
+    }
+    for second in 5...10 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+        await h.state.commandsFinished()
+    }
+    #expect(h.state.message == startFailedText)
+    #expect(h.state.beltState == .paused)
+    let starts = h.fake.sent.filter { $0 == .startOrResume }.count
+    h.clock.now = t0 + 30
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent.filter { $0 == .startOrResume }.count == starts)
+}
+
+@Test @MainActor func pressingAgainWhileWaitingCancelsTheResume() async {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .waitingToResume)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+}
+
+@Test @MainActor func aPauseAndResumeFromTheTreadmillsPanelCantLowerTheTarget() async {
+    let h = Harness(units: .metric)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    h.fake.emit(.treadmillPaused)
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.speedUp()
+    #expect(h.state.beltState == .paused)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    h.fake.emit(.treadmillStarted)
+    h.beltReading(speed: 60, distance: 103, elapsed: 62)
+    await h.state.speedUp()
+    #expect(h.fake.sent == [.setSpeed(hundredthsKmh: 170)])
 }
 
 @Test @MainActor func plusAfterAStartFromIdleStepsFromTheRestartSpeed() async {
@@ -584,6 +680,7 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     await shortcuts.command(for: .pauseResume)?()
     #expect(h.fake.sent.last == .pause)
 
+    h.beltReading(speed: 0, distance: 101, elapsed: 61)
     await shortcuts.command(for: .startWalk)?()
     #expect(h.fake.sent.last == .startOrResume)
     #expect(h.fake.sent.count == 4)

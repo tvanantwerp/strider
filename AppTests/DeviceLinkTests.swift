@@ -18,6 +18,7 @@ func speedCheckRefusesSpeedsTheTreadmillMustNeverGet(speed: Int) {
     #expect(LinkEvent(.targetSpeedChanged(hundredthsKmh: 480)) == .targetSpeed(480))
     #expect(LinkEvent(.stoppedByUser) == .treadmillStopped)
     #expect(LinkEvent(.reset) == .treadmillStopped)
-    #expect(LinkEvent(.pausedByUser) == nil)
-    #expect(LinkEvent(.other(opcode: 4)) == nil)
+    #expect(LinkEvent(.pausedByUser) == .treadmillPaused)
+    #expect(LinkEvent(.started) == .treadmillStarted)
+    #expect(LinkEvent(.other(opcode: 3)) == nil)
 }
