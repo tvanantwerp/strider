@@ -14,6 +14,8 @@ enum LinkEvent: Equatable, Sendable {
     case targetSpeed(Int)
     /// The treadmill said it was stopped by the user, or reset. Never sent for a pause.
     case treadmillStopped
+    /// The treadmill said its safety key stopped the belt.
+    case treadmillStoppedBySafetyKey
     /// The treadmill said it was paused, from the Mac or its own panel.
     case treadmillPaused
     /// The treadmill said the belt started, from the Mac or its own panel.
@@ -39,6 +41,7 @@ extension LinkEvent {
         switch status {
         case .targetSpeedChanged(let speed): self = .targetSpeed(speed)
         case .stoppedByUser, .reset: self = .treadmillStopped
+        case .stoppedBySafetyKey: self = .treadmillStoppedBySafetyKey
         case .pausedByUser: self = .treadmillPaused
         case .started: self = .treadmillStarted
         case .other: return nil

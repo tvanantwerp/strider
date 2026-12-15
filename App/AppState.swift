@@ -283,12 +283,18 @@ extension BeltState {
         }
     }
 
-    /// Gives an event from the treadmill or the clock to the belt controller. Any command it asks for
-    /// (only ever a start for a resume the owner pressed for) waits its turn behind the owner's commands.
+    /// Gives an event from the treadmill, the clock or the Mac to the belt controller. Any command it asks
+    /// for (only ever a start for a resume the owner pressed for) waits its turn behind the owner's commands.
+    ///
+    /// The start is decided now but sent later, so it goes out only if the same resume is still waiting
+    /// by then. Otherwise a Cancel Resume pressed just before could be overtaken by it.
     private func feedBelt(_ event: BeltController.Event) {
         let actions = belt.handle(event, at: now())
-        guard !actions.isEmpty else { return }
-        inTurn { [self] in await perform(actions) }
+        guard !actions.isEmpty, let resume = belt.waitingResumeID else { return }
+        inTurn { [self] in
+            guard belt.waitingResumeID == resume else { return }
+            await perform(actions)
+        }
     }
 
     /// Sends one command, returning whether the treadmill accepted it.
@@ -334,9 +340,13 @@ extension BeltState {
             record(tracker.ingest(reading, at: time))
             if !beltWasMoving, tracker.isBeltMoving { strapRule.beltStartedMoving() }
         case .treadmillStopped:
+            feedBelt(.treadmillStopped)
             record(tracker.treadmillStopped(at: time))
         case .targetSpeed(let speed):
             feedBelt(.targetAnnounced(hundredthsKmh: speed))
+        case .treadmillStoppedBySafetyKey:
+            // The walk carries on, as after a pause. It ends as usual if the counters start again from zero.
+            feedBelt(.treadmillStopped)
         case .treadmillPaused:
             feedBelt(.treadmillPaused)
         case .treadmillStarted:
@@ -421,12 +431,16 @@ extension BeltState {
         ]
     }
 
-    private func macWillSleep() {
+    /// Ends any waiting resume, so the belt can't start out of the blue when the Mac wakes, and tells
+    /// the walk tracker. The app calls it when the Mac is about to sleep; tests call it directly.
+    func macWillSleep() {
+        feedBelt(.macWillSleep)
         tracker.macWillSleep(at: now())
         record([])
     }
 
-    private func macDidWake() {
+    /// Tells the walk tracker the Mac woke. The app calls it when the Mac wakes; tests call it directly.
+    func macDidWake() {
         tracker.macDidWake(at: now())
         record([])
     }

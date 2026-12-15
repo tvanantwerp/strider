@@ -489,6 +489,89 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     #expect(h.fake.sent == [.pause])
 }
 
+/// Pauses a belt moving at 4.0 km/h, then presses Resume while it slows, so a resume is waiting.
+@MainActor private func waitingToResume() async -> Harness {
+    let h = Harness()
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400)
+    await h.state.primaryAction()
+    h.beltReading(speed: 300, distance: 101, elapsed: 61)
+    await h.state.primaryAction()
+    #expect(h.state.beltState == .waitingToResume)
+    return h
+}
+
+@Test @MainActor func cancelResumeWinsOverAStartDecidedWhileItWaitedItsTurn() async {
+    let h = await waitingToResume()
+    let state = h.state
+    let cancel = Task { await state.primaryAction() }
+    // Lets the press take its turn, but not act yet, so the reading below is decided first.
+    await Task.yield()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    #expect(h.state.beltNotice == AppState.waitingForTheTreadmillText, "the start was decided before the cancel acted")
+    await cancel.value
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func aRetryDecidedWhileCancelResumeWaitedItsTurnIsDropped() async {
+    let h = await waitingToResume()
+    h.fake.nextResult = .failed
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    await h.state.commandsFinished()
+    h.fake.nextResult = .success
+    let state = h.state
+    let cancel = Task { await state.primaryAction() }
+    await Task.yield()
+    h.clock.now = t0 + 1
+    h.state.tick()
+    #expect(h.state.beltState == .waitingToResume, "the retry was decided before the cancel acted")
+    await cancel.value
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause, .startOrResume])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func aStopFromTheTreadmillCancelsAWaitingResume() async {
+    let h = await waitingToResume()
+    h.fake.emit(.treadmillStopped)
+    #expect(h.state.beltNotice == nil)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .idle)
+}
+
+@Test @MainActor func theSafetyKeyCancelsAWaitingResumeButKeepsTheWalk() async {
+    let h = await waitingToResume()
+    h.fake.emit(.treadmillStoppedBySafetyKey)
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    for second in 1...30 {
+        h.clock.now = t0 + TimeInterval(second)
+        h.state.tick()
+    }
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
+@Test @MainActor func theMacSleepingCancelsAWaitingResume() async {
+    let h = await waitingToResume()
+    h.state.macWillSleep()
+    h.clock.now = t0 + 2
+    h.state.macDidWake()
+    h.beltReading(speed: 0, distance: 102, elapsed: 61)
+    h.state.tick()
+    await h.state.commandsFinished()
+    #expect(h.fake.sent == [.pause])
+    #expect(h.state.beltState == .paused)
+}
+
 @Test @MainActor func aPauseAndResumeFromTheTreadmillsPanelCantLowerTheTarget() async {
     let h = Harness(units: .metric)
     h.fake.emit(.treadmillConnected)
@@ -561,9 +644,9 @@ private let startFailedText = "Couldn't start the belt from the Mac. Use the tre
     let h = Harness(container: container)
     #expect(h.state.beltState == .paused)
     h.fake.emit(.treadmillConnected)
-    let workspace = NSWorkspace.shared.notificationCenter
-    workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
-    workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+    // Called directly: a real sleep notification would reach every app state alive in other tests too.
+    h.state.macWillSleep()
+    h.state.macDidWake()
     for second in 1...5 {
         h.clock.now = t0 + TimeInterval(second)
         h.state.tick()

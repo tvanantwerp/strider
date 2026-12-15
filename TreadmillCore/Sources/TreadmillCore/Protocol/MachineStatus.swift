@@ -11,6 +11,8 @@ public enum MachineStatus: Equatable, Sendable {
     case stoppedByUser
     /// `02 02`: the belt was paused by the user, from the Mac or the panel.
     case pausedByUser
+    /// `03`: the belt was stopped by the safety key. Not yet seen from the MC11.
+    case stoppedBySafetyKey
     /// `04`: the belt started, from the Mac or the panel. The MC11 sends it at the end of its 3, 2, 1 countdown.
     case started
     /// `05` followed by the new target speed, 2 bytes little-endian, in 0.01 km/h.
@@ -31,6 +33,8 @@ public enum MachineStatus: Equatable, Sendable {
             case 0x02: return .pausedByUser
             default: return .other(opcode: opcode)
             }
+        case 0x03:
+            return .stoppedBySafetyKey
         case 0x04:
             return .started
         case 0x05:
