@@ -6,7 +6,8 @@ import Foundation
 /// The treadmill decides when a walk is over. A walk ends only when:
 /// - the treadmill has been disconnected for 2 minutes of awake Mac time,
 /// - its counters go lower than before, because it started a new session, or
-/// - it says it was stopped or reset, once the belt is still. A pause doesn't count.
+/// - it says it was stopped or reset, once the belt is still (a pause doesn't count), or
+/// - the owner chooses a different treadmill.
 ///
 /// The MC11 sends nothing while paused, even to an app that has just connected, so silence from
 /// a connected treadmill never ends a walk.
@@ -50,6 +51,9 @@ public struct WalkTracker: Sendable {
         get { state.carryOver }
         set { state.carryOver = newValue }
     }
+
+    /// The treadmill that connected most recently, if the app said which. A walk in progress is on this treadmill.
+    public var treadmillID: UUID? { state.treadmillID }
 
     /// True when the most recent treadmill reading had a speed above zero.
     public var isBeltMoving: Bool { (state.lastSpeedHundredthsKmh ?? 0) > 0 }
@@ -123,6 +127,18 @@ public struct WalkTracker: Sendable {
             state.stopRequestedAt = now
         }
         return []
+    }
+
+    /// Ends the walk in progress, with its own totals, because the owner chose a different treadmill.
+    ///
+    /// Call it before the new treadmill connects. Without it, the new treadmill's first reading
+    /// would look like the old one reconnecting, and if its counters were higher, both treadmills'
+    /// sessions would be saved as one walk. Where the walk left off is kept for the old treadmill
+    /// only, so it is never applied to the new one. A stop the old treadmill announced is dropped,
+    /// so it can't hold back a walk on the new one.
+    public mutating func treadmillChanged(at now: Date) -> [WalkEvent] {
+        state.stopRequestedAt = nil
+        return endWalkKeepingCounters(at: now)
     }
 
     /// Remembers which treadmill connected, and stops the disconnect timeout, so the walk carries on

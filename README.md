@@ -83,7 +83,7 @@ The treadmill only accepts one Bluetooth connection at a time, so close KingSmit
 
 After a pause, the belt restarts at 1.6 km/h (1.0 mph). That's the treadmill's doing, not the app's.
 
-**What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
+**What counts as one walk.** The treadmill decides when a walk is over, not the app. A walk ends when you switch the treadmill off, when the treadmill says it was stopped or reset, or when its own counters go back to zero because it has started a new session. Choosing a different treadmill in Settings also ends the walk, so two treadmills' sessions are never saved as one walk. Pausing is just a break, however long it lasts, and the walk carries on when the belt starts again. If your Mac sleeps or the app quits mid-walk, the treadmill keeps going, and the app picks up the same walk when it reconnects.
 
 **Steps.** The app records two step counts: the treadmill's, and one worked out from the strap. It shows the strap's count, unless the two are more than 10% apart. Then it shows the treadmill's count with a ⚠︎ mark. Many treadmills and straps don't count steps. When only one of them does, the app shows that count. When neither does, steps are left out of the screens, and the step columns in the CSV export are left empty.
 

@@ -796,6 +796,94 @@ private let otherTreadmill = SavedDevice(id: UUID(uuidString: "4BB93413-5642-4E2
     #expect(h.fake.sent == [])
 }
 
+/// Walks to 500 m on `pretendTreadmill`, then chooses `otherTreadmill` in the Find list.
+@MainActor private func chooseAnotherTreadmillMidWalk() -> Harness {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: otherTreadmill.id, name: otherTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == otherTreadmill.id }!)
+    return h
+}
+
+@Test @MainActor func choosingAnotherTreadmillMidWalkEndsTheWalk() {
+    let h = chooseAnotherTreadmillMidWalk()
+    #expect(h.state.beltState == .idle)
+    #expect(h.state.totals == nil)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == false)
+    #expect(walks.first?.distanceMeters == 500)
+    #expect(h.fake.sent == [])
+}
+
+@Test @MainActor func aBusierTreadmillChosenMidWalkGetsItsOwnWalk() {
+    let h = chooseAnotherTreadmillMidWalk()
+    h.fake.emit(.treadmillDisconnected)
+    h.fake.emit(.treadmillConnected)
+    // The new treadmill has been running longer, so its counters are all higher than the old walk's.
+    h.beltReading(speed: 300, distance: 2000, elapsed: 1200)
+    #expect(h.state.totals?.distanceMeters == 2000)
+    #expect(h.state.totals?.movingSeconds == 1200)
+    let walks = h.state.allWalks().sorted { $0.distanceMeters < $1.distanceMeters }
+    #expect(walks.map(\.distanceMeters) == [500, 2000])
+    #expect(walks.map(\.isActive) == [false, true])
+}
+
+@Test @MainActor func choosingAnotherTreadmillMidWalkLetsGoOfTheStrap() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    #expect(h.fake.strapWanted)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: otherTreadmill.id, name: otherTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == otherTreadmill.id }!)
+    #expect(!h.fake.strapWanted)
+}
+
+@Test @MainActor func choosingTheSameTreadmillMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: pretendTreadmill.id, name: pretendTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == pretendTreadmill.id }!)
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 500)
+    #expect(h.state.allWalks().map(\.isActive) == [true])
+}
+
+@Test @MainActor func forgettingAndChoosingTheSameTreadmillAgainMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.forget(.treadmill)
+    h.fake.emit(.treadmillDisconnected)
+    h.state.startFinding(.treadmill)
+    h.fake.emit(.deviceSeen(.treadmill, id: pretendTreadmill.id, name: pretendTreadmill.name, rssi: -50))
+    h.state.choose(h.state.findRows.first { $0.id == pretendTreadmill.id }!)
+    #expect(h.settings.treadmill == pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 700, elapsed: 400)
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 700)
+    let walks = h.state.allWalks()
+    #expect(walks.count == 1)
+    #expect(walks.first?.isActive == true)
+}
+
+@Test @MainActor func choosingAHeartRateMonitorMidWalkKeepsTheWalk() {
+    let h = Harness(treadmill: pretendTreadmill)
+    h.fake.emit(.treadmillConnected)
+    h.beltReading(speed: 400, distance: 500, elapsed: 300)
+    h.state.startFinding(.heartRateMonitor)
+    h.fake.emit(.deviceSeen(.heartRateMonitor, id: UUID(), name: "HRMPro+:123456", rssi: -60))
+    h.state.choose(h.state.findRows[0])
+    #expect(h.state.beltState == .moving)
+    #expect(h.state.totals?.distanceMeters == 500)
+}
+
 @Test @MainActor func stoppingTwiceTellsTheLinkOnce() {
     let h = Harness()
     h.state.startFinding(.treadmill)

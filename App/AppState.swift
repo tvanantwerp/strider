@@ -190,10 +190,19 @@ enum BeltState: Equatable, Sendable {
     /// A device already chosen as the other kind is refused, because one device can't be both.
     /// The Find list shows both cases, so the owner can see why before trying.
     /// The link is told before looking stops, because it still holds the seen device until then.
+    ///
+    /// Choosing a different treadmill ends any walk in progress, with its totals so far, before the new
+    /// treadmill connects. Otherwise the new treadmill would look like the old one reconnecting, and its
+    /// session could be added to the old walk. "Different" means different from the treadmill the walk is
+    /// on, not the one in settings, so forgetting a treadmill and choosing it again keeps its walk going.
     func choose(_ row: FindRow) {
         guard let kind = finding else { return }
         let status = FindRow.status(of: row.id, chosenID: settings[device: kind]?.id, otherKindID: settings[device: kind.other]?.id)
         if status == .available {
+            if kind == .treadmill, row.id != tracker.treadmillID {
+                record(tracker.treadmillChanged(at: now()))
+                updateStrapConnection()
+            }
             settings[device: kind] = SavedDevice(id: row.id, name: row.name)
             link.useDevice(kind, id: row.id)
         }
